@@ -1610,7 +1610,9 @@ impl Root {
         {
             let (logical_w, logical_h) = self.overlay.size;
             let point = (x / width * logical_w, y / height * logical_h);
-            let through = self.overlay_hit(point.0, point.1) == zones::Hit::Through;
+            // A cursor the game hides or pins can rest over a zone; the game's clicks there stay the game's.
+            let through = !dc_overlay::platform::cursor_free()
+                || self.overlay_hit(point.0, point.1) == zones::Hit::Through;
             if self.overlay.through != Some(through) {
                 self.overlay.through = Some(through);
                 dc_overlay::platform::set_click_through(hwnd, through);
@@ -2758,6 +2760,18 @@ impl Root {
     }
 
     /// A toast was clicked, confirmed, declined or dismissed.
+    /// A mouse click on a toast. While locked it only counts with a free cursor: the window can still take a click in
+    /// the moment before the cursor follow turns click-through back on, and a game that hides or pins the cursor
+    /// would otherwise unlock the overlay (or answer a call) with its own click.
+    pub(super) fn overlay_toast_click(&mut self, id: u64, action: ToastAction, cx: &mut Context<Self>) {
+        #[cfg(all(windows, not(test)))]
+        if self.overlay.locked && !dc_overlay::platform::cursor_free() {
+            tracing::info!("overlay: a click on a locked notification while the game holds the cursor, ignored");
+            return;
+        }
+        self.overlay_toast_action(id, action, cx);
+    }
+
     pub(super) fn overlay_toast_action(
         &mut self,
         id: u64,

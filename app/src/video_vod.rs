@@ -555,9 +555,8 @@ impl VodPlayer {
             if let Some(engine) = &self.test_engine {
                 return engine;
             }
-            voice_player::set_silent(true);
         }
-        voice_player::engine()
+        crate::sounds::voice_player()
     }
 
     /// Replaces any pending source bytes (e.g. offline demo fixtures) before or while starting.

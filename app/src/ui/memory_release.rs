@@ -1126,7 +1126,7 @@ impl Root {
             always_animate_shown,
             self.call.is_some(),
             self.video_hub.borrow().media_playing(shown),
-            dc_voice::voice_player::engine().status().playing,
+            crate::sounds::voice_player().status().playing,
             super::plugin_hooks::picture_in_picture::is_playing(),
             dc_clips::recorder().has_source(),
         );

@@ -17,7 +17,6 @@ use super::{Root, color, icon};
 use crate::parity::Parity;
 use dc_state::{Attachment, Message};
 use dc_tokens::Theme;
-use dc_voice::voice_player;
 use gpui::{
     AnyElement, Bounds, Context, DispatchPhase, FontWeight, IntoElement, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString, canvas, div, img, point,
@@ -91,7 +90,7 @@ impl Hub {
         };
         let span = duration.unwrap_or(0.);
         self.start_if_ready(key, span);
-        let status = voice_player::engine().status();
+        let status = crate::sounds::voice_player().status();
         let me = status.key.as_deref() == Some(key);
         let now = super::motion::now();
         let slider_drag = self.volume_drag.as_deref() == Some(key);
@@ -326,7 +325,7 @@ impl Root {
     ) -> (AnyElement, bool) {
         let hub = self.voice_hub.clone();
         if !playable {
-            let status = voice_player::engine().status();
+            let status = crate::sounds::voice_player().status();
             let active = status.key.as_deref() == Some(key) && status.playing;
             let mut guard = hub.borrow_mut();
             let span = match guard.load(key) {
@@ -517,8 +516,8 @@ impl Root {
                 .on_click(move |_, window, _| {
                     let next =
                         super::plugin_hooks::media_playback_speed::cycle_for(&speed_key, cfg.audio);
-                    if voice_player::engine().status().key.as_deref() == Some(speed_key.as_str()) {
-                        voice_player::engine().set_speed(next);
+                    if crate::sounds::voice_player().status().key.as_deref() == Some(speed_key.as_str()) {
+                        crate::sounds::voice_player().set_speed(next);
                     }
                     window.refresh();
                 })
@@ -942,7 +941,7 @@ impl Root {
                         Some(Load::Ready(clip)) => clip.seconds(),
                         _ => 0.,
                     };
-                    let status = voice_player::engine().status();
+                    let status = crate::sounds::voice_player().status();
                     let playing = status.key.as_deref() == Some(key.as_str()) && status.playing;
                     if (*verb == "play") != playing {
                         hub.borrow_mut().toggle(&key, &attachment.url, span);
@@ -966,7 +965,7 @@ impl Root {
             },
             ["state", name] => match self.audio_target(name) {
                 Some((key, _)) => {
-                    let status = voice_player::engine().status();
+                    let status = crate::sounds::voice_player().status();
                     let load = match hub.borrow().load(&key) {
                         Some(Load::Ready(clip)) => format!("ready {:.3}s", clip.seconds()),
                         Some(Load::Loading) => "loading".to_owned(),
@@ -984,7 +983,7 @@ impl Root {
             },
             // The shared sound engine and any Play still waiting for a download, whichever channel is open.
             ["engine"] => {
-                let status = voice_player::engine().status();
+                let status = crate::sounds::voice_player().status();
                 let waiting = hub
                     .borrow()
                     .pills

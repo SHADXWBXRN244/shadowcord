@@ -131,8 +131,12 @@ fn migrate_legacy_data_dir(local_app: &Path) {
     });
 }
 
-/// `%LOCALAPPDATA%\shadowcord` (or `shadowcord-capture`): where this run keeps its files.
+/// `%LOCALAPPDATA%\shadowcord` (or `shadowcord-capture`): where this run keeps its files. A test keeps its files in a
+/// folder of its own under the system temp folder, so it never reads the install's caches or rotates its logs.
 pub fn data_dir() -> Option<PathBuf> {
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join("shadowcord-test"));
+    }
     let capture = is_capture_run();
     let profile = dc_auth::credentials::profile();
     let local = local_app_data()?;
@@ -454,6 +458,16 @@ pub fn flush() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A test run keeps its files out of the install's folder: voice logs, sound files and caches go to the temp folder.
+    #[test]
+    fn a_test_run_keeps_its_files_out_of_the_install_folder() {
+        let dir = data_dir().expect("a data folder");
+        assert!(dir.starts_with(std::env::temp_dir()), "{}", dir.display());
+        if let Some(install) = local_app_data() {
+            assert!(!dir.starts_with(install.join("shadowcord")), "{}", dir.display());
+        }
+    }
 
     #[test]
     fn a_harness_run_keeps_its_changes_in_memory_unless_it_asks() {

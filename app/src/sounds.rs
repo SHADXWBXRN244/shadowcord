@@ -29,6 +29,27 @@ const ASSET_ROOT: &str = "https://discord.com/assets/";
 /// The volume `useSound` plays event sounds at.
 pub const EVENT_VOLUME: f32 = 0.4;
 
+/// Tests, capture runs and inert runs never reach a speaker. A shipped build is none of the three.
+pub(crate) fn silenced() -> bool {
+    cfg!(test) || storage::is_capture_run() || std::env::var_os("GRAVECORD_INERT").is_some()
+}
+
+/// The voice message player. It reads its silent switch once, on first use, so every caller takes it from here: a
+/// test or capture run gets the silent one whichever caller comes first.
+pub(crate) fn voice_player() -> &'static dc_voice::voice_player::Engine {
+    if silenced() {
+        dc_voice::voice_player::set_silent(true);
+    }
+    dc_voice::voice_player::engine()
+}
+
+/// Plays an already decoded sound unless the run is [`silenced`]: the soundboard, soundmoji and sound previews.
+pub(crate) fn play_raw(decoded: Arc<Decoded>, factor: f32, output: Output, handle: &Handle) {
+    if !silenced() {
+        dc_voice::sound::play(decoded, factor, output, handle);
+    }
+}
+
 /// `Soundpack` (module 235079).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pack {
@@ -506,10 +527,7 @@ fn start_decoded_playback(
 
 pub(crate) fn play_decoded(decoded: Arc<Decoded>, volume: f32) -> Handle {
     let handle = Handle::new();
-    if streamer_sounds_disabled()
-        || storage::is_capture_run()
-        || std::env::var_os("GRAVECORD_INERT").is_some()
-    {
+    if streamer_sounds_disabled() || silenced() {
         return handle;
     }
     start_decoded_playback(
@@ -572,10 +590,7 @@ pub(crate) fn load_external_cached(cache_name: &str, url: &str) -> Result<Arc<De
 
 pub(crate) fn play_external_cached(cache_name: &str, url: &str, volume: f32) -> Handle {
     let handle = Handle::new();
-    if streamer_sounds_disabled()
-        || storage::is_capture_run()
-        || std::env::var_os("GRAVECORD_INERT").is_some()
-    {
+    if streamer_sounds_disabled() || silenced() {
         return handle;
     }
     if let Some(decoded) = external_cache()
@@ -607,10 +622,7 @@ pub(crate) fn play_external_loop(cache_name: &str, url: &str, initial_gain: f32)
     let handle = Handle::new();
     handle.set_live_gain(initial_gain);
     keep_loop(session(), &handle);
-    if streamer_sounds_disabled()
-        || storage::is_capture_run()
-        || std::env::var_os("GRAVECORD_INERT").is_some()
-    {
+    if streamer_sounds_disabled() || silenced() {
         return handle;
     }
     if let Some(decoded) = external_cache()
@@ -729,7 +741,7 @@ fn play_inner(sound: &str, mut volume: f32, output: Output, looped: bool) -> Han
     if let Ok(mut list) = trace().lock() {
         list.push(sound.to_owned());
     }
-    if storage::is_capture_run() || std::env::var_os("GRAVECORD_INERT").is_some() {
+    if silenced() {
         return handle;
     }
     let mut name = pack_sound(current_pack(), sound).to_owned();
@@ -883,7 +895,7 @@ pub fn end_session() {
 
 /// Pre-fetches core voice, stream, and ring sounds in the background once per process when audio is active.
 pub fn prefetch_call_sounds() {
-    if cfg!(test) || storage::is_capture_run() || std::env::var_os("GRAVECORD_INERT").is_some() {
+    if silenced() {
         return;
     }
     static ONCE: Once = Once::new();
@@ -1051,6 +1063,39 @@ pub(crate) fn fetch_url_typed(url: &str, max_bytes: usize) -> Result<(Vec<u8>, S
 
 #[cfg(test)]
 mod tests {
+    /// Only this module reaches a speaker: everything else plays through its guarded functions, so a test run is
+    /// never heard whichever test starts the voice message player first.
+    #[test]
+    fn only_the_sound_module_reaches_a_speaker() {
+        const SPEAKER: [&str; 5] = [
+            "voice_player::engine()",
+            "sound::play(",
+            "sound::play_scaled(",
+            "sound::play_looped(",
+            "sound::play_looped_scaled(",
+        ];
+        fn visit(dir: &std::path::Path, own: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).expect("source folder").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    visit(&path, own, found);
+                } else if path.extension().is_some_and(|ext| ext == "rs") && path != own {
+                    let text = std::fs::read_to_string(&path).expect("source file");
+                    for (number, line) in text.lines().enumerate() {
+                        if SPEAKER.iter().any(|call| line.contains(call)) {
+                            found.push(format!("{}:{}", path.display(), number + 1));
+                        }
+                    }
+                }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut found = Vec::new();
+        visit(&src, &src.join("sounds.rs"), &mut found);
+        assert!(found.is_empty(), "{found:#?}");
+        assert!(super::silenced());
+    }
+
     #[test]
     fn the_settings_rows_read_and_write_the_store() {
         let mut switches = Switches::default();

@@ -728,7 +728,7 @@ impl Root {
         };
         let clip = Arc::new(dc_voice::sound_clip::cut(&audio, from, until));
         let handle = Handle::new();
-        sound::play(
+        crate::sounds::play_raw(
             clip,
             Self::preview_factor(dialog.volume),
             Output::Default,
@@ -1727,7 +1727,7 @@ impl Root {
                     }
                 };
                 if !handle.is_stopped() {
-                    sound::play(decoded, factor, Output::Default, &handle);
+                    crate::sounds::play_raw(decoded, factor, Output::Default, &handle);
                 }
             });
     }

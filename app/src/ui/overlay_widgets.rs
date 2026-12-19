@@ -893,7 +893,7 @@ impl Root {
                 .cursor_pointer()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.overlay_toast_action(id, action, cx);
+                    this.overlay_toast_click(id, action, cx);
                     cx.stop_propagation();
                 }))
                 .child(label)
@@ -942,7 +942,7 @@ impl Root {
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when_some(toast.click, |this, action| {
                 this.on_click(cx.listener(move |this, _, _, cx| {
-                    this.overlay_toast_action(id, action, cx);
+                    this.overlay_toast_click(id, action, cx);
                     cx.stop_propagation();
                 }))
             })
@@ -1051,7 +1051,7 @@ impl Root {
                     .cursor_pointer()
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.overlay_toast_action(id, ToastAction::Dismiss, cx);
+                        this.overlay_toast_click(id, ToastAction::Dismiss, cx);
                         cx.stop_propagation();
                     }))
                     .child(icon(
@@ -1249,8 +1249,11 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let friend = self.stores.users.get(&user)?;
-        let (key, _) = super::avatar_source(friend);
+        let (key, url) = super::avatar_source(friend);
         let avatar = self.images.get(&key).cloned();
+        if avatar.is_none() {
+            self.want_image(key, url, cx);
+        }
         let streaming = self
             .stores
             .presence
@@ -1644,5 +1647,52 @@ mod tests {
         update_leaving(&[toast(3)], &[], &mut leaving, 2000.);
         update_leaving(&[], &[3], &mut leaving, 2010.);
         assert!(leaving.is_empty());
+    }
+}
+
+/// Tests that draw the overlay from a whole root view (gpui's test context comes with the capture feature).
+#[cfg(all(test, feature = "capture"))]
+mod root_tests {
+    use super::*;
+
+    #[test]
+    fn a_friend_playing_the_game_asks_for_their_avatar() {
+        // The root view is deeper than the default test thread's stack in a debug build.
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| a_friend_playing_the_game_asks_for_their_avatar_body(&mut gpui::TestAppContext::single()))
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn a_friend_playing_the_game_asks_for_their_avatar_body(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        let (requests, _queue) = crate::net::request_channel();
+        let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+        let (root, cx) = cx.add_window_view(|_, cx| Root::new(requests, updates, cx));
+        root.update(cx, |root, cx| {
+            root.stores.dispatch(
+                "READY",
+                &json!({
+                    "user": {"id": "1", "username": "me"},
+                    "guilds": [],
+                    "users": [{"id": "2", "username": "pumb", "avatar": "av_pumb"}],
+                    "relationships": [{"id": "2", "type": 1}],
+                }),
+            );
+            root.stores.dispatch(
+                "PRESENCE_UPDATE",
+                &json!({
+                    "user": {"id": "2"},
+                    "status": "online",
+                    "activities": [{"name": "Game", "type": 0, "application_id": "77"}],
+                }),
+            );
+            assert!(root.overlay_friends_playing("77", 5, true, cx).is_some());
+            let (key, _) = super::super::avatar_source(&root.stores.users[&2]);
+            // Nothing else on the overlay loads it, so the row has to ask or it stays an empty circle.
+            assert!(root.avatar_wants.borrow().iter().any(|(wanted, _)| *wanted == key));
+        });
     }
 }

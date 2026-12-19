@@ -1153,7 +1153,7 @@ impl Root {
         self.voice_hub.borrow_mut().drop_play_intents();
         // Sent whatever the status says: it lags, and a play clicked just before leaving may not show in it yet. The
         // clip editor's preview is not a message's media and keeps playing.
-        let engine = dc_voice::voice_player::engine();
+        let engine = crate::sounds::voice_player();
         let lightbox = self.video_hub.borrow().fullscreen_or_lightbox_playing();
         if !lightbox {
             let active_key = engine.status().key;

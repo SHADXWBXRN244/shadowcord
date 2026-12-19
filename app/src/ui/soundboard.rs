@@ -1438,7 +1438,7 @@ impl Root {
                     data: json!({"sound_id": id, "user_id": user.map(|user| user.to_string())}),
                 };
                 let _ = updates.send(event(PLAY_START));
-                sound::play(decoded.clone(), factor, Output::Voice, &handle);
+                crate::sounds::play_raw(decoded.clone(), factor, Output::Voice, &handle);
                 let (started, length) = (Instant::now(), decoded.duration());
                 while !handle.is_stopped() && started.elapsed() < length && !handle.is_finished() {
                     std::thread::sleep(Duration::from_millis(50));
