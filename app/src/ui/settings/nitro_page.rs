@@ -575,7 +575,8 @@ impl Root {
             .child(
                 div()
                     .flex_1()
-                    .min_w(px(120.))
+                    .min_w(px(0.))
+                    .pr(px(12.))
                     .flex()
                     .items_center()
                     .child(label),
@@ -648,11 +649,10 @@ impl Root {
                     .flex_col()
                     .child(section_title(dc_intl::t("FIbMh9")).mb(px(44.)))
                     .child(
-                        // `tableWrapper_02LA0a`: 2px of padding around the table, the Nitro column's frame over it.
+                        // `tableWrapper_02LA0a`: 2px of padding around the table, the Nitro column's frame behind it.
                         div()
                             .relative()
                             .p(px(2.))
-                            .child(table)
                             .child(
                                 div()
                                     .absolute()
@@ -669,6 +669,7 @@ impl Root {
                                         linear_color_stop(rgb(24, 22, 33), 0.1),
                                     )),
                             )
+                            .child(table.relative())
                             .child(
                                 // `mostPopularPill_02LA0a`: centred on the frame's top edge, 12px up.
                                 div()

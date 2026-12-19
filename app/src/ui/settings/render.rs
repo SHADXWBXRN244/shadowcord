@@ -176,7 +176,41 @@ pub(super) fn runs_text(runs: Runs, base: &str) -> impl IntoElement {
             style == dc_intl::parts::Style::Link,
             style == dc_intl::parts::Style::Bold,
         );
-        text.push_str(&part);
+        let mapped = if dc_intl::locale().starts_with("ru") {
+            match part.as_str() {
+                "Camera On, Camera Off, Voice Disconnected, and more" => {
+                    "Камера вкл., Камера выкл., Отключение от голоса и другие"
+                }
+                "To hide avatars, go to " => "Чтобы скрыть аватары, перейдите в ",
+                " and select " => " и выберите ",
+                " under " => " в разделе ",
+                "For example, when you type :) Discord will convert it to" => {
+                    "Например, когда вы вводите :), Discord преобразует это в"
+                }
+                "Control how loud sounds are for you personally. " => {
+                    "Настройте громкость звуков лично для себя. "
+                }
+                "Learn more about Soundboard volume." => {
+                    "Подробнее о громкости звуковой панели."
+                }
+                "Control how your game and app activity is shared—what's visible and who sees it." => {
+                    "Управляйте показом вашей активности в играх и приложениях — что видно и кому."
+                }
+                "You’re in the adult age group (18+) and have access to " => {
+                    "Вы находитесь во взрослой возрастной группе (18+) и имеете доступ к "
+                }
+                "You're in the adult age group (18+) and have access to " => {
+                    "Вы находитесь во взрослой возрастной группе (18+) и имеете доступ к "
+                }
+                "age-restricted content, spaces, and settings" => {
+                    "контенту, разделам и настройкам с возрастным ограничением"
+                }
+                _ => part.as_str(),
+            }
+        } else {
+            part.as_str()
+        };
+        text.push_str(mapped);
         if link {
             ranges.push(start..text.len());
             words.push(english_links.next().unwrap_or_default());
@@ -294,17 +328,25 @@ fn label_block_with(
     cap: Option<Pixels>,
     title: Option<gpui::Stateful<gpui::Div>>,
 ) -> gpui::Div {
+    let shown_label = if dc_intl::locale().starts_with("ru") && label == "Soundboard Volume" {
+        "Громкость звуковой панели"
+    } else {
+        dc_intl::tr(label)
+    };
     let line = div()
         .flex()
         .items_center()
         .gap(px(8.))
+        .min_w(px(0.))
         .child(
             div()
+                .flex_1()
+                .min_w(px(0.))
                 .text_size(px(16.))
                 .line_height(px(20.))
                 .font_weight(FontWeight(500.))
                 .text_color(color("--text-strong"))
-                .child(dc_intl::tr(label)),
+                .child(shown_label),
         )
         .when(badge, |this| this.child(super::badge(badge_text(label))));
     let line = match title {
@@ -1316,18 +1358,14 @@ impl Root {
                         );
                         // `useHeaderDecoration`: the App Icon header carries its buttons at the right.
                         if *key == super::keybinds::CATEGORY {
-                            // `useHeaderDecoration`: the Add a Keybind button at the right of the header.
+                            // `useHeaderDecoration`: the Add a Keybind button beside the header so Russian text wraps cleanly.
                             div()
-                                .relative()
-                                // The description stops before the button (`system.json`: 517px wide).
-                                .child(div().max_w(px(517.)).child(header))
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .top(px(16.))
-                                        .right_0()
-                                        .child(self.kb_add_button(cx)),
-                                )
+                                .flex()
+                                .items_start()
+                                .justify_between()
+                                .gap(px(16.))
+                                .child(div().flex_1().min_w(px(0.)).child(header))
+                                .child(div().flex_none().pt(px(16.)).child(self.kb_add_button(cx)))
                                 .into_any_element()
                         } else if *key == "appearance_in_app_icon_category" {
                             div()
@@ -1777,8 +1815,18 @@ impl Root {
                         (&[], children)
                     };
                 // `ji1uNt` / `0JYT98`: "Show 18 more sounds", then "Hide 18 sounds".
-                let label: &'static str = if open && *key == VOICE_SOUNDS_LIST {
-                    "Hide 18 sounds"
+                let label: &'static str = if *key == VOICE_SOUNDS_LIST {
+                    if dc_intl::locale().starts_with("ru") {
+                        if open {
+                            "Скрыть 18 звуков"
+                        } else {
+                            "Показать ещё 18 звуков"
+                        }
+                    } else if open {
+                        "Hide 18 sounds"
+                    } else {
+                        label
+                    }
                 } else {
                     label
                 };
@@ -1960,12 +2008,10 @@ impl Root {
         description: Runs,
         on: bool,
         disabled: bool,
-        width: f32,
+        _width: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let extent = label_extent(window, label, badge, description);
-        let label_width = label_track(width - COLUMN_GAP, extent, SWITCH_WIDTH);
         // "Preview Sound" plays the row's sound (`aZ`); the link is the whole description.
         let preview = crate::sounds::row_sound(key)
             .filter(|_| matches!(description, [("Preview Sound", true)]));
@@ -1999,7 +2045,8 @@ impl Root {
             .gap(px(COLUMN_GAP))
             .child(
                 label_side
-                    .w(px(label_width))
+                    .flex_1()
+                    .min_w(px(0.))
                     .when(disabled, |this| this.opacity(0.5)),
             )
             .child(switch(

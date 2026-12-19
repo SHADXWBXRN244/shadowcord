@@ -19673,10 +19673,12 @@ fn window_controls() -> AnyElement {
 
 /// How a downloaded picture is decoded: by its key for the vector kinds, else by its first bytes.
 fn image_format(key: &str, bytes: &[u8]) -> ImageFormat {
+    let trimmed = bytes.trim_ascii_start();
     if key.starts_with("emoji:")
         || key.starts_with("filekind:")
-        || bytes.starts_with(b"<svg")
-        || bytes.starts_with(b"<?xml")
+        || key.ends_with(".svg")
+        || trimmed.starts_with(b"<svg")
+        || trimmed.starts_with(b"<?xml")
     {
         ImageFormat::Svg
     } else if bytes.starts_with(b"\x89PNG") {

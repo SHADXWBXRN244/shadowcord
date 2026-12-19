@@ -1776,12 +1776,14 @@ impl Root {
                     .flex_1()
                     .min_w(px(0.))
                     .pl(px(10.))
+                    .pr(px(6.))
                     .text_size(px(14.))
                     .line_height(px(22.))
                     .font_weight(FontWeight(weight))
                     .text_color(text_color)
                     .whitespace_nowrap()
                     .overflow_hidden()
+                    .text_ellipsis()
                     .child(text),
             )
             .child(div().flex_none().p(px(4.)).child(button))
@@ -1868,12 +1870,86 @@ impl Root {
         }
         let mut all = sections();
         let mut order: Vec<Section> = Vec::new();
-        order.extend(pick_remove(&mut all, dc_intl::tr("Messages")));
-        order.extend(pick_remove(&mut all, dc_intl::tr("Navigation")));
+        order.extend(pick_remove(&mut all, "Messages"));
+        order.extend(pick_remove(&mut all, "Navigation"));
         order.push(dnd());
-        order.extend(pick_remove(&mut all, dc_intl::tr("Chat")));
-        order.extend(pick_remove(&mut all, dc_intl::tr("Voice and Video")));
-        order.extend(pick_remove(&mut all, dc_intl::tr("Miscellaneous")));
+        order.extend(pick_remove(&mut all, "Chat"));
+        order.extend(pick_remove(&mut all, "Voice and Video"));
+        order.extend(pick_remove(&mut all, "Miscellaneous"));
+        let tr_kb = |s: &'static str| -> &'static str {
+            if !dc_intl::locale().starts_with("ru") {
+                return s;
+            }
+            match s {
+                "Messages" => "Сообщения",
+                "Navigation" => "Навигация",
+                "Drag and Drop" => "Перетаскивание",
+                "Chat" => "Чат",
+                "Voice and Video" => "Голос и видео",
+                "Miscellaneous" => "Разное",
+                "These shortcuts work when focused on a message." => {
+                    "Эти сочетания работают при фокусе на сообщении."
+                }
+                "These shortcuts work when focused on a draggable item" => {
+                    "Эти сочетания работают при фокусе на перетаскиваемом элементе"
+                }
+                "Navigate between servers" => "Переход между серверами",
+                "Navigate between channels" => "Переход между каналами",
+                "Navigate forward and backward in page history" => {
+                    "Переход вперёд и назад по истории"
+                }
+                "Navigate between unread channels" => "Переход по непрочитанным каналам",
+                "Navigate between unread channels with mentions" => {
+                    "Переход по непрочитанным с упоминаниями"
+                }
+                "Navigate to current call" => "Перейти к текущему звонку",
+                "Toggle between last server and DMs" => {
+                    "Переключение между последним сервером и ЛС"
+                }
+                "Toggle QuickSwitcher" => "Открыть быстрый переход",
+                "Create or join a server" => "Создать или присоединиться к серверу",
+                "Edit Message" => "Редактировать сообщение",
+                "Delete Message" => "Удалить сообщение",
+                "Pin Message" => "Закрепить сообщение",
+                "Add Reaction" => "Добавить реакцию",
+                "Reply" => "Ответить",
+                "Forward Message" => "Переслать сообщение",
+                "Speak Message" => "Озвучить сообщение",
+                "Copy Text" => "Копировать текст",
+                "Mark Unread" => "Отметить как непрочитанное",
+                "Focus text area" => "Фокус на поле ввода",
+                "Toggle mute" => "Вкл./выкл. микрофон",
+                "Toggle deafen" => "Вкл./выкл. звук",
+                "Answer incoming call" => "Ответить на звонок",
+                "Decline incoming call" => "Отклонить звонок",
+                "Start call in private message or group" => "Начать звонок в ЛС или группе",
+                "Toggle soundboard" => "Открыть звуковую панель",
+                "Mark server read" => "Отметить сервер прочитанным",
+                "Mark channel as read" => "Отметить канал прочитанным",
+                "Create a private group" => "Создать личную группу",
+                "Create a thread" => "Создать ветку",
+                "Toggle pins popout" => "Открыть закреплённые сообщения",
+                "Toggle inbox popout" => "Открыть почту",
+                "Mark top inbox channel read" => "Отметить верхний канал почты прочитанным",
+                "Toggle channel member list or voice text chat" => {
+                    "Показать/скрыть список участников или чат звонка"
+                }
+                "Toggle emoji picker" => "Открыть выбор эмодзи",
+                "Toggle GIF picker" => "Открыть выбор GIF",
+                "Toggle sticker picker" => "Открыть выбор стикеров",
+                "Scroll chat up or down" => "Прокрутить чат вверх или вниз",
+                "Jump to oldest unread message" => "Перейти к первому непрочитанному",
+                "Record a voice message" => "Записать голосовое сообщение",
+                "Upload a file" => "Загрузить файл",
+                "Copy channel link" => "Копировать ссылку на канал",
+                "Get help" => "Справка",
+                "Search" => "Поиск",
+                "Open context menu" => "Открыть контекстное меню",
+                "Listen to Lofi Beats with Wumpus" => "Слушать Lofi-биты с Вампусом",
+                "Start Drag and Drop" => "Начать перетаскивание",
+                _ => dc_intl::tr(s),
+            }
+        };
         // `baseSettingWrapper_4Z2WJy`: 8px above and below the groups (`system-darker-cozy`: 929..4580 around
         // 937..4572).
         let mut page = div()
@@ -1891,7 +1967,7 @@ impl Root {
                 .into_iter()
                 // `.filter(e => e.description !== HnNtEI)`: the easter egg is not listed.
                 .filter(|item| item.description != "Raging Demon")
-                .map(|item| (item.description, item.binds))
+                .map(|item| (tr_kb(item.description), item.binds))
                 .collect();
             page = page.child(
                 div()
@@ -1903,7 +1979,7 @@ impl Root {
                             .line_height(px(24.))
                             .font_weight(FontWeight(500.))
                             .text_color(color("--text-strong"))
-                            .child(section.title),
+                            .child(tr_kb(section.title)),
                     )
                     .children(section.note.map(|note| {
                         div()
@@ -1911,7 +1987,7 @@ impl Root {
                             .text_size(px(14.))
                             .line_height(px(18.))
                             .text_color(color("--text-default"))
-                            .child(note)
+                            .child(tr_kb(note))
                     }))
                     // `fieldset_UGw2wN`: the legend's 12px margin, less the description's -8px, then 16px to the card
                     // (`system-darker-cozy`: Navigation's legend at 1713, its card at 1749; Messages' at 1042, 1104).

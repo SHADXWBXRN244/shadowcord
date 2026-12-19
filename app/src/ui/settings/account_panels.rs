@@ -305,11 +305,11 @@ impl Root {
             "These are all the devices that are currently logged-in with your Discord account. Log out of devices that you don't recognize.",
         ))];
         if let Some(current) = &current {
-            out.push(group("Current Device", vec![row(current, false, cx)]));
+            out.push(group(dc_intl::tr("Current Device"), vec![row(current, false, cx)]));
         }
         let rows: Vec<AnyElement> = devices.iter().map(|device| row(device, true, cx)).collect();
         if !rows.is_empty() {
-            out.push(group("Other Devices", rows));
+            out.push(group(dc_intl::tr("Other Devices"), rows));
             let hashes: Vec<String> = devices.iter().map(|device| device.hash.clone()).collect();
             out.push(
                 div()

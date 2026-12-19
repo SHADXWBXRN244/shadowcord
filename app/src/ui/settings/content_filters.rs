@@ -252,15 +252,17 @@ impl Root {
             .flex_col()
             .w(px(214.))
             .flex_none()
+            .pr(px(16.))
             .pt(px(12.))
             .children(tabs.iter().enumerate().map(|(index, name)| {
                 let selected = index == kind;
                 div()
                     .id(SharedString::from(format!("content-filter-tab-{index}")))
-                    .h(px(32.))
+                    .min_h(px(32.))
                     .mb(px(18.))
-                    .w(px(168.))
+                    .w_full()
                     .pl(px(10.))
+                    .py(px(4.))
                     .flex()
                     .items_center()
                     .when(selected, |this| this.ml(px(-1.)).border_l_2())
@@ -270,7 +272,7 @@ impl Root {
                     } else {
                         color("--border-subtle")
                     })
-                    .text_size(px(16.))
+                    .text_size(px(15.))
                     .line_height(px(20.))
                     .font_weight(FontWeight(500.))
                     .text_color(if selected {
@@ -283,7 +285,7 @@ impl Root {
                         this.setting_choices.insert(TAB, Choice::Index(index));
                         cx.notify();
                     }))
-                    .child(*name)
+                    .child(div().flex_1().min_w(px(0.)).child(*name))
             }));
         let root = cx.weak_entity();
         let adult = self.stores.account.nsfw_allowed;
@@ -401,13 +403,15 @@ impl Root {
                                 .id(SharedString::from(format!(
                                     "content-filter-value-{kind}-{row}"
                                 )))
-                                .w(px(140.))
+                                .min_w(px(140.))
+                                .flex_none()
                                 .h(px(40.))
                                 .pl(px(12.))
                                 .pr(px(8.))
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
+                                .whitespace_nowrap()
                                 // `.wrapper_UcGqzv[data-disabled=true]{opacity:.5}`
                                 .when(disabled, |this| this.opacity(0.5))
                                 .when(!disabled, |this| this.cursor_pointer())

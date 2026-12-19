@@ -209,7 +209,11 @@ impl Root {
                     .when(tier > 0, |this| {
                         this.child(div().size(px(4.)).rounded_full().bg(color("--text-muted")))
                             .child(text(
-                                format!("Level {tier}"),
+                                if dc_intl::locale().starts_with("ru") {
+                                    format!("Уровень {tier}")
+                                } else {
+                                    format!("Level {tier}")
+                                },
                                 12.,
                                 16.,
                                 600.,
@@ -218,15 +222,19 @@ impl Root {
                     }),
             )
             .child(
-                at(537., 16.)
+                div()
+                    .absolute()
+                    .top(px(16.))
+                    .right(px(13.))
                     .id(SharedString::from(format!("boost-this-server-{id}")))
                     .cursor_pointer()
                     // The same flow as the server's own button (module 987144 `g` with this server).
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.boost_server_from(id, true, cx);
                     }))
-                    .w(px(146.))
+                    .min_w(px(146.))
                     .h(px(32.))
+                    .px(px(12.))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(color("--border-subtle"))
@@ -235,6 +243,7 @@ impl Root {
                     .items_center()
                     .justify_center()
                     .gap(px(8.))
+                    .whitespace_nowrap()
                     .child(icon("boost_badge", 16., "--text-strong"))
                     .child(text(
                         dc_intl::tr("Boost this server"),

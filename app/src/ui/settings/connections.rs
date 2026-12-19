@@ -234,8 +234,22 @@ fn app_icon_key(id: &str) -> String {
     format!("connection-app-icon:{id}")
 }
 
-/// `AioIGb`: "1 connection" or "N connections".
+/// `AioIGb`: "1 connection" or "N connections" (with Russian plurals).
 pub(super) fn count_line(count: usize) -> String {
+    if dc_intl::locale().starts_with("ru") {
+        let mod100 = count % 100;
+        let mod10 = count % 10;
+        let word = if (11..=14).contains(&mod100) {
+            "подключений"
+        } else if mod10 == 1 {
+            "подключение"
+        } else if (2..=4).contains(&mod10) {
+            "подключения"
+        } else {
+            "подключений"
+        };
+        return format!("{count} {word}");
+    }
     if count == 1 {
         "1 connection".to_owned()
     } else {

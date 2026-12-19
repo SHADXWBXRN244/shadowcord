@@ -56,6 +56,15 @@ impl Standing {
 
     /// The track's labels (`m` of module 881979: "All good", "Limited", ...).
     pub(in crate::ui) fn label(self) -> &'static str {
+        if dc_intl::locale().starts_with("ru") {
+            return match self {
+                Self::AllGood => "Всё в порядке",
+                Self::Limited => "Ограничена",
+                Self::VeryLimited => "Сильно ограничена",
+                Self::AtRisk => "Под угрозой",
+                Self::Suspended => "Заблокирована",
+            };
+        }
         match self {
             Self::AllGood => "All good",
             Self::Limited => "Limited",
@@ -78,6 +87,33 @@ impl Standing {
 
     /// The description (`I` and `x` of module 881979); the all good one carries the two policy links.
     pub(in crate::ui) fn description(self) -> super::Runs {
+        if dc_intl::locale().starts_with("ru") {
+            return match self {
+                Self::AllGood => &[
+                    ("Спасибо за соблюдение ", false),
+                    ("Условий использования", true),
+                    (" и ", false),
+                    ("Правил сообщества", true),
+                    (" Discord. Если у вас появится нарушение, оно отобразится здесь.", false),
+                ],
+                Self::Limited => &[(
+                    "Вы можете потерять доступ к некоторым разделам Discord, если снова нарушите правила.",
+                    false,
+                )],
+                Self::VeryLimited => &[(
+                    "Часть функций Discord недоступна. При повторном нарушении учётная запись может быть заблокирована.",
+                    false,
+                )],
+                Self::AtRisk => &[(
+                    "Вы нарушили правила Discord. При повторном нарушении учётная запись будет заблокирована навсегда.",
+                    false,
+                )],
+                Self::Suspended => &[(
+                    "Из-за серьёзных нарушений правил ваша учётная запись заблокирована навсегда.",
+                    false,
+                )],
+            };
+        }
         match self {
             Self::AllGood => &[
                 ("Thank you for upholding Discord's ", false),

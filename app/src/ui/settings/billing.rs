@@ -488,9 +488,7 @@ impl Root {
         let can_pause = !canceled && sub.status == status::ACTIVE && sub.payment_gateway.is_none();
         let sub_for_pause = sub.clone();
         let tools = div()
-            .absolute()
-            .top(px(16.))
-            .right(px(20.))
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(16.))
@@ -599,47 +597,58 @@ impl Root {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
-                    .gap(px(10.))
+                    .justify_between()
+                    .gap(px(12.))
                     .child(
                         div()
-                            .text_size(px(24.))
-                            .line_height(px(28.))
-                            .font_weight(FontWeight(800.))
-                            .font_family(crate::ui::nitro::NITRO_FONT)
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(10.))
+                            .min_w(px(0.))
                             .child(
-                                sub.display_name()
-                                    .unwrap_or(dc_intl::tr("Nitro"))
-                                    .to_uppercase(),
-                            ),
+                                div()
+                                    .text_size(px(24.))
+                                    .line_height(px(28.))
+                                    .font_weight(FontWeight(800.))
+                                    .font_family(crate::ui::nitro::NITRO_FONT)
+                                    .child(
+                                        sub.display_name()
+                                            .unwrap_or(dc_intl::tr("Nitro"))
+                                            .to_uppercase(),
+                                    ),
+                            )
+                            .when_some(offer_badge, |row, badge| {
+                                // Module 774774 `HU` (`PremiumPillWithSparkles`, `PREMIUM_TIER_2_WHITE_FILL`)
+                                row.child(
+                                    div()
+                                        .id("subscription-offer-pill")
+                                        .h(px(22.))
+                                        .px(px(10.))
+                                        .rounded_full()
+                                        .bg(gpui::rgb(0xffffff))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .whitespace_nowrap()
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight(700.))
+                                        .text_color(if tier == PremiumType::Basic {
+                                            color("--premium-tier-0-purple-for-gradients")
+                                        } else {
+                                            color("--premium-tier-2-purple-for-gradients")
+                                        })
+                                        .child("✦")
+                                        .child(badge.to_uppercase())
+                                        .child("✦"),
+                                )
+                            }),
                     )
-                    .when_some(offer_badge, |row, badge| {
-                        // Module 774774 `HU` (`PremiumPillWithSparkles`, `PREMIUM_TIER_2_WHITE_FILL`)
-                        row.child(
-                            div()
-                                .id("subscription-offer-pill")
-                                .h(px(22.))
-                                .px(px(10.))
-                                .rounded_full()
-                                .bg(gpui::rgb(0xffffff))
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .text_size(px(11.))
-                                .font_weight(FontWeight(700.))
-                                .text_color(if tier == PremiumType::Basic {
-                                    color("--premium-tier-0-purple-for-gradients")
-                                } else {
-                                    color("--premium-tier-2-purple-for-gradients")
-                                })
-                                .child("✦")
-                                .child(badge.to_uppercase())
-                                .child("✦"),
-                        )
-                    }),
+                    .child(tools),
             )
             .child(info)
-            .child(tools)
             .into_any_element()
     }
 
@@ -1481,20 +1490,47 @@ fn info_segments(state: u64, date: Option<&str>, price: Option<&str>) -> Vec<(St
     let date = date.unwrap_or("").to_owned();
     let price = price.unwrap_or("").to_owned();
     let run = |text: &str| (text.to_owned(), false);
+    let ru = dc_intl::locale().starts_with("ru");
     if state == status::CANCELED {
-        vec![
-            run("Your subscription will end on "),
-            (date, true),
-            run("."),
-        ]
+        if ru {
+            vec![
+                run("Ваша подписка закончится "),
+                (date, true),
+                run("."),
+            ]
+        } else {
+            vec![
+                run("Your subscription will end on "),
+                (date, true),
+                run("."),
+            ]
+        }
     } else if state == status::PAST_DUE {
+        if ru {
+            vec![
+                run("Оплата подписки "),
+                (price, true),
+                run(" просрочена. Обновите платёжные данные, иначе подписка закончится "),
+                (date, true),
+                run("."),
+            ]
+        } else {
+            vec![
+                run("Your "),
+                (price, true),
+                run(
+                    " subscription is past due. Please update your payment info or your subscription will end on ",
+                ),
+                (date, true),
+                run("."),
+            ]
+        }
+    } else if ru {
         vec![
-            run("Your "),
-            (price, true),
-            run(
-                " subscription is past due. Please update your payment info or your subscription will end on ",
-            ),
+            run("Ваши подписки будут автоматически продлены "),
             (date, true),
+            run(", с вас будет списано "),
+            (price, true),
             run("."),
         ]
     } else {

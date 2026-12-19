@@ -404,6 +404,10 @@ impl Root {
     /// `USER_CONNECTIONS_UPDATE` clears the flag and calls this alone: the open panel and tab stay where they are
     /// (`settings_pages_opened` resets them, which is right only when Settings just opened).
     pub(in crate::ui) fn settings_request_connections(&mut self) {
+        // Always re-request connection icons when Settings opens: `memory_trim` evicts
+        // `connection-icon:*` while Settings and profiles are closed.
+        self.request_connection_icons();
+        self.request_connection_app_icons();
         if self.settings_extra.connections_asked {
             return;
         }
@@ -420,7 +424,6 @@ impl Root {
             key: super::connections::APPS_KEY.to_owned(),
             route: super::connections::apps_route(),
         });
-        self.request_connection_icons();
     }
 
     /// The authorized apps alone (`GET /oauth2/tokens`, module 712440 `fetch`), as a bot's DM asks for them while
