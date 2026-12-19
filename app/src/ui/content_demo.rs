@@ -1,8 +1,8 @@
 //! Capture only: `content demo <set>` puts messages whose content opens popouts (a role mention, a code block, a server
 //! tag, a bot tag, a role icon, attachments, embeds) into the open channel, in memory only. Nothing is sent anywhere.
-//! Sets: `roles`, `code`, `header`, `files`, `embeds`, `reply`, `links`, `reactions`, `events`; `event-list`,
-//! `event-detail` and `event-detail-missing` open the Events modal, or the detail of the demo event with a cover or of
-//! the one whose cover is missing.
+//! Sets: `roles`, `code`, `header`, `files`, `embeds`, `reply`, `links`, `reactions`, `events`, `app-emoji`;
+//! `event-list`, `event-detail` and `event-detail-missing` open the Events modal, or the detail of the demo event with a
+//! cover or of the one whose cover is missing.
 
 use super::Root;
 use dc_state::members::Member;
@@ -19,6 +19,8 @@ const GRAD_PLAIN: Id = 900_105;
 /// The demo events: the first with a cover made here, the second with a cover the CDN does not have.
 const DEMO_EVENT: Id = 1_568_700_000_000_000_001;
 const DEMO_EVENT_404: Id = 1_568_700_000_000_000_002;
+/// An emoji of an application, which no server of the viewer has.
+const APP_EMOJI: Id = 1_578_730_367_077_326_978;
 
 impl Root {
     pub(crate) fn script_content(&mut self, words: &[&str], cx: &mut Context<Self>) -> String {
@@ -296,6 +298,39 @@ impl Root {
                     );
                 }
             }
+            // An app's own emoji in a text display heading and an embed title, and a bot's standard shortcodes.
+            "app-emoji" => {
+                self.demo_app_emoji();
+                let bot = json!({"id": "901", "username": "Lumii", "bot": true});
+                push(
+                    bot.clone(),
+                    "",
+                    json!({"flags": 32768, "components": [{
+                        "type": 17, "accent_color": 16_766_464,
+                        "components": [{
+                            "type": 10,
+                            "content": format!("## <:wale_question:{APP_EMOJI}> Tebak-Tebakan\nWhich one of the three is the oldest?\n\n**A.** The first\n**B.** The second")
+                        }]
+                    }]}),
+                );
+                push(
+                    bot.clone(),
+                    "",
+                    json!({"embeds": [{
+                        "type": "rich", "title": format!("<:wale_question:{APP_EMOJI}> Quiz time"),
+                        "author": {"name": format!("<:wale_question:{APP_EMOJI}> Lumii")},
+                        "color": 16_766_464,
+                        "fields": [{"name": format!("<:wale_question:{APP_EMOJI}> Round"), "value": "one", "inline": true}]
+                    }]}),
+                );
+                push(
+                    json!({"id": "902", "username": "prab-OwO", "bot": true}),
+                    &format!(
+                        "<:owo_c:{APP_EMOJI}> |:bee:\u{2076}\u{2078}\u{2070} :beetle:\u{2077}\u{00b3}\u{2077} :snail:\u{2076}\u{2074}\u{2079}\n<:owo_u:{APP_EMOJI}> |:rabbit2:\u{00b3}\u{00b3}\u{2078} :tm: :not_an_emoji:"
+                    ),
+                    json!({}),
+                );
+            }
             "event-list" | "event-detail" | "event-detail-missing" => {
                 let Some(guild) = guild else {
                     return "content: open a server first".to_owned();
@@ -374,6 +409,37 @@ impl Root {
             let g = (60 + y * 100 / 512) as u8;
             let b = if band { 200 } else { 160 };
             image::Rgb([r, g, b])
+        });
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        if picture
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .is_ok()
+        {
+            self.images.insert(
+                key,
+                std::sync::Arc::new(gpui::Image::from_bytes(
+                    gpui::ImageFormat::Png,
+                    bytes.into_inner(),
+                )),
+            );
+        }
+    }
+
+    /// The app emoji's picture, put where its CDN download would put it.
+    fn demo_app_emoji(&mut self) {
+        let key = format!("custom:{APP_EMOJI}");
+        if self.images.contains_key(&key) {
+            return;
+        }
+        let picture = image::RgbaImage::from_fn(96, 96, |x, y| {
+            let (dx, dy) = (x as i32 - 48, y as i32 - 48);
+            if dx * dx + dy * dy > 46 * 46 {
+                image::Rgba([0, 0, 0, 0])
+            } else if (30..66).contains(&x) && (20..76).contains(&y) {
+                image::Rgba([60, 60, 70, 255])
+            } else {
+                image::Rgba([235, 235, 240, 255])
+            }
         });
         let mut bytes = std::io::Cursor::new(Vec::new());
         if picture

@@ -11044,7 +11044,9 @@ impl Root {
                             div()
                                 .min_w(px(0.))
                                 .truncate()
-                                .child(self.clean_channel_display_name(channel)),
+                                .child(crate::emoji_font::text(
+                                    self.clean_channel_display_name(channel),
+                                )),
                         )
                         .child(
                             svg()
@@ -11546,7 +11548,9 @@ impl Root {
                                         "--interactive-text-hover"
                                     }))
                                 })
-                                .child(self.clean_channel_display_name(channel)),
+                                .child(crate::emoji_font::text(
+                                    self.clean_channel_display_name(channel),
+                                )),
                         )
                         // Not in the pinned client: TypingIndicator (`plugin_hooks/typing_indicator.rs`).
                         .children(self.typing_indicator(channel.id, self.guild, cx))
@@ -13944,15 +13948,7 @@ impl Root {
                                     .line_height(px(20.))
                                     .font_weight(FontWeight(500.))
                                     .text_color(color("--text-strong"))
-                                    .child(
-                                        name_styles::name(
-                                            "dm-title",
-                                            self.channel_title(),
-                                            None,
-                                            name_styles::Display::FontOnHover,
-                                        )
-                                        .bold_opacity(0.9),
-                                    )
+                                    .child(crate::emoji_font::text(self.channel_title()))
                                     .child(title_clip_probe(self.header_title_clip.clone(), false)),
                             )
                             .child(title_clip_probe(self.header_title_clip.clone(), true))

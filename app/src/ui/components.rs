@@ -14,7 +14,7 @@
 
 use super::keyboard::{Layer, focusable, outside};
 use super::motion::{self, Transitions as _};
-use super::{Root, color, icon};
+use super::{Root, color, hsla, icon};
 use crate::editor::Editor;
 use dc_state::components::{
     self as model, ButtonStyle, Component, ComponentEmoji, EntityKind, GalleryItem, Media, Select,
@@ -826,18 +826,27 @@ impl Root {
         } else {
             (16., 22., 22.)
         };
-        let paragraph = |text: &str| {
+        let paragraph = |text: &str, block_key: (u64, u32)| {
             div()
                 .min_h(px(box_height))
-                .child(self.embed_text_sized(text, key, size, line))
+                .child(self.embed_text_sized(text, block_key, size, line))
                 .into_any_element()
         };
         let mut parts: Vec<AnyElement> = Vec::new();
         let mut rest = String::new();
+        // Each heading and each block of a paragraph gets its own key in the display's range; a paragraph has at
+        // most one block a line.
+        let mut next_key = key.1;
+        let mut take_keys = |count: usize| {
+            let block_key = (key.0, next_key);
+            next_key += count.max(1) as u32;
+            block_key
+        };
         let mut lines = content.lines().peekable();
         while let Some(text_line) = lines.next() {
             // The markup CSS (`.markup h1/h2/h3`): 24/33, 20/27.5, 16/22 bold, 16 above (none on the first
-            // block of a text display) and 8 below.
+            // block of a text display) and 8 below. A text display is parsed as a message (`nW` of module 232430), so
+            // a heading holds emoji, mentions and emphasis too.
             let heading = [("### ", 16., 22.), ("## ", 20., 27.5), ("# ", 24., 33.)]
                 .into_iter()
                 .find_map(|(prefix, size, line_height)| {
@@ -848,18 +857,32 @@ impl Root {
             if let Some((heading, size, line_height)) = heading {
                 let first = parts.is_empty() && rest.is_empty();
                 if !rest.is_empty() {
-                    parts.push(paragraph(&std::mem::take(&mut rest)));
+                    let block_key = take_keys(rest.lines().count());
+                    parts.push(paragraph(&std::mem::take(&mut rest), block_key));
                 }
+                let heading_spans = dc_markdown::inline(heading);
+                let plain_short = heading_spans
+                    .iter()
+                    .all(|span| span.kind == dc_markdown::Kind::Text)
+                    && heading.len() < 36;
+                let heading_key = take_keys(1);
+                let strong = self
+                    .official_text
+                    .get()
+                    .map_or_else(|| hsla("--text-strong"), gpui::Hsla::from);
                 parts.push(
                     div()
-                        .text_size(px(size))
-                        .line_height(px(line_height))
-                        .font_weight(FontWeight(700.))
-                        .text_color(color("--text-strong"))
-                        .when(heading.len() < 36, |this| this.h(px(line_height)))
+                        .when(plain_short, |this| this.h(px(line_height)))
                         .when(!first, |this| this.mt(px(16.)))
                         .when(lines.peek().is_some(), |this| this.mb(px(8.)))
-                        .child(heading.to_owned())
+                        .child(self.embed_inline_block(
+                            &heading_spans,
+                            strong,
+                            size,
+                            700.,
+                            line_height,
+                            heading_key,
+                        ))
                         .into_any_element(),
                 );
             } else {
@@ -870,7 +893,8 @@ impl Root {
             }
         }
         if !rest.is_empty() {
-            parts.push(paragraph(&rest));
+            let block_key = take_keys(rest.lines().count());
+            parts.push(paragraph(&rest, block_key));
         }
         div().flex().flex_col().children(parts).into_any_element()
     }
@@ -2479,6 +2503,52 @@ mod capture_tests {
                 assert!(
                     (f32::from(rich_banner.size.height) - 185.5).abs() < 1.,
                     "{rich_banner:?}"
+                );
+            });
+        });
+    }
+
+    /// A text display heading with an application's emoji, which no server of the viewer knows, draws it from the
+    /// CDN; a standard `:bee:` in its body is the bee picture, not the shortcode.
+    #[test]
+    fn a_text_display_heading_draws_an_application_emoji_and_its_body_a_shortcode() {
+        run_on_big_stack(|cx| {
+            let (requests, _rx) = request_channel();
+            let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+            let window = cx.open_window(size(px(800.), px(600.)), |_, cx| {
+                Root::new(requests, updates, cx)
+            });
+            let root = window.entity(cx).unwrap();
+            let mut vcx = VisualTestContext::from_window(window.into(), cx);
+            let cx = &mut vcx;
+            let message = dc_state::Message::from_value(&json!({
+                "id": "1440000000000000009",
+                "channel_id": "50001",
+                "type": 0,
+                "content": "",
+                "timestamp": "2026-12-18T00:00:00+00:00",
+                "flags": 32768,
+                "author": {"id": "700", "username": "Lumii", "bot": true},
+            }))
+            .unwrap();
+            root.update(cx, |root, _| {
+                let _ = root.text_display(
+                    &message,
+                    "0,0",
+                    "## <:wale_question:1578730367077326978> Tebak-Tebakan\nBody :bee:",
+                    true,
+                );
+                let wants = root.images.take_wants();
+                assert!(
+                    wants.iter().any(|(key, url)| key == "custom:1578730367077326978"
+                        && url
+                            == "https://cdn.discordapp.com/emojis/1578730367077326978.webp?size=96&quality=lossless"),
+                    "{wants:?}"
+                );
+                let bee = dc_tokens::emoji_by_name("bee").unwrap().surrogates;
+                assert!(
+                    wants.iter().any(|(key, _)| *key == format!("emoji:{bee}")),
+                    "{wants:?}"
                 );
             });
         });

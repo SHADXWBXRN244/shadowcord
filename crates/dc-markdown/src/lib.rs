@@ -1024,6 +1024,26 @@ fn everyone_here_prefix(source: &str, at: usize) -> Option<usize> {
     Some(length)
 }
 
+/// `emoji` rule of module 605275 (`EMOJI_NAME_AND_DIVERSITY_RE` of module 7584:
+/// `/^:([^\s:]+?(?:::skin-tone-\d)?):/`).
+fn emoji_shortcode(rest: &str) -> Option<(usize, &'static str)> {
+    let body = rest.strip_prefix(':')?;
+    let end = body.find(|c: char| c == ':' || c.is_whitespace())?;
+    if end == 0 || !body[end..].starts_with(':') {
+        return None;
+    }
+    let mut close = end;
+    if let Some(after) = body[end..].strip_prefix("::skin-tone-") {
+        let mut chars = after.chars();
+        if chars.next().is_some_and(|c| c.is_ascii_digit()) && chars.next() == Some(':') {
+            close = end + "::skin-tone-".len() + 1;
+        }
+    }
+    let name = &body[..close];
+    let emoji = dc_tokens::emoji_by_name(name)?;
+    Some((1 + close + 1, emoji.surrogates))
+}
+
 fn walk(source: &str, style: Style, rules: Rules, spans: &mut Vec<Span>) {
     let mut at = 0;
     while at < source.len() {
@@ -1214,6 +1234,15 @@ fn walk(source: &str, style: Style, rules: Rules, spans: &mut Vec<Span>) {
             }
             continue;
         }
+        if let Some((length, surrogates)) = emoji_shortcode(rest) {
+            spans.push(Span {
+                text: surrogates.to_owned(),
+                style,
+                kind: Kind::Unicode,
+            });
+            at += length;
+            continue;
+        }
         let mark = MARKS.iter().find_map(|(mark, apply)| {
             if *mark == "_" && source[..at].chars().next_back().is_some_and(is_word_char) {
                 return None;
@@ -1270,18 +1299,18 @@ mod tests {
         assert_eq!(spans[1].kind, Kind::Sound { guild: 0, id: 1234 });
         assert_eq!(spans[1].text, "<sound:0:1234>");
         assert_eq!(spans[2].text, " now");
-        for raw in [
-            "<sound:0:>",
-            "<sound:a:1>",
-            "<sound:1>",
-            "<sound:1:2:3>",
-            "<sounds:1:2>",
-        ] {
+        for raw in ["<sound:0:>", "<sound:1>", "<sound:1:2:3>", "<sounds:1:2>"] {
             assert!(
                 inline(raw).iter().all(|span| span.kind == Kind::Text),
                 "{raw} is no soundmoji"
             );
         }
+        // No soundmoji either, but `:a:` in it is the emoji of that name.
+        let kinds: Vec<Kind> = inline("<sound:a:1>")
+            .into_iter()
+            .map(|span| span.kind)
+            .collect();
+        assert_eq!(kinds, vec![Kind::Text, Kind::Unicode, Kind::Text]);
     }
 
     #[test]
@@ -2083,6 +2112,67 @@ mod tests {
         // Messages keep both rules.
         assert!(matches!(parse("> note")[0], Block::Quote(_)));
         assert!(matches!(parse("```js\nx\n```")[0], Block::Code { .. }));
+    }
+
+    #[test]
+    fn standard_emoji_shortcodes_parse_per_module_605275() {
+        let spans = inline("|:bee:\u{2076}\u{2078}\u{2070} :beetle: :rabbit2: :cat2: :snowman2:");
+        let unicode: Vec<&str> = spans
+            .iter()
+            .filter(|s| s.kind == Kind::Unicode)
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(
+            unicode,
+            vec![
+                dc_tokens::emoji_by_name("bee").unwrap().surrogates,
+                dc_tokens::emoji_by_name("beetle").unwrap().surrogates,
+                dc_tokens::emoji_by_name("rabbit2").unwrap().surrogates,
+                dc_tokens::emoji_by_name("cat2").unwrap().surrogates,
+                dc_tokens::emoji_by_name("snowman2").unwrap().surrogates,
+            ]
+        );
+        // Diversity suffix `::skin-tone-N`.
+        let toned = inline(":+1::skin-tone-2:");
+        assert_eq!(toned.len(), 1);
+        assert_eq!(toned[0].kind, Kind::Unicode);
+        assert_eq!(
+            toned[0].text,
+            dc_tokens::emoji_by_name("+1::skin-tone-2")
+                .unwrap()
+                .surrogates
+        );
+        // A name with a surrogate is the emoji even when it is drawn as text (`:tm:`, module 51183).
+        let tm = inline(":tm:");
+        assert_eq!(tm.len(), 1);
+        assert_eq!(tm[0].kind, Kind::Unicode);
+        assert_eq!(
+            tm[0].text,
+            dc_tokens::emoji_by_name("tm").unwrap().surrogates
+        );
+        // Unknown shortcodes, escaped colons and inline code remain text.
+        assert!(
+            inline(":not_a_real_emoji:")
+                .iter()
+                .all(|s| s.kind == Kind::Text)
+        );
+        assert!(inline("\\:bee:").iter().all(|s| s.kind == Kind::Text));
+        assert!(
+            inline("`:bee:`")
+                .iter()
+                .all(|s| s.kind == Kind::Text && s.style.code)
+        );
+        // Embed titles parse both application/custom emojis and shortcodes.
+        let title = embed_title("<:wale_question:1578730367077326978> :bee: Quiz", true);
+        assert!(matches!(
+            &title[0].kind,
+            Kind::Emoji {
+                name,
+                id: 1578730367077326978,
+                animated: false
+            } if name == "wale_question"
+        ));
+        assert_eq!(title[2].kind, Kind::Unicode);
     }
 
     #[test]

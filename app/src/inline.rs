@@ -1195,13 +1195,12 @@ fn split_line_breaks(text: &str) -> Vec<(usize, &str)> {
 }
 
 fn shape(piece: &Piece, text: &str, window: &Window) -> ShapedLine {
-    let run = run_for(piece, text.len());
-    window.text_system().shape_line(
-        SharedString::from(sanitize_single_line_controls(text)),
-        piece.size,
-        &[run],
-        None,
-    )
+    let clean = sanitize_single_line_controls(text);
+    // A channel mention's name, or an emoji whose picture is not drawn, takes the colour emoji font as text does.
+    let runs = crate::emoji_font::split_run(&clean, run_for(piece, clean.len()));
+    window
+        .text_system()
+        .shape_line(SharedString::from(clean), piece.size, &runs, None)
 }
 
 fn place(
@@ -2352,6 +2351,33 @@ impl Inline {
             });
         }
         let Some(selectable) = self.selectable.clone() else {
+            // Text that cannot be selected (a bio, a description) still shows the hand over its links.
+            if self.on_piece_click.is_some() || self.on_piece_click_at.is_some() {
+                let laid = self.laid.clone();
+                let pieces = self.pieces.clone();
+                let line_height = self.line_height;
+                let on_link = move |position: Point<Pixels>| {
+                    laid.borrow()
+                        .piece_at(position - bounds.origin, line_height)
+                        .and_then(|piece| pieces.get(piece))
+                        .is_some_and(|piece| piece.hover.is_some() || piece.hover_underline)
+                };
+                let initial = hitbox.is_hovered(window) && on_link(window.mouse_position());
+                if initial {
+                    window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+                }
+                let last = Cell::new(initial);
+                let cursor_hitbox = hitbox.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    let over = cursor_hitbox.is_hovered(window) && on_link(event.position);
+                    if last.replace(over) != over {
+                        window.refresh();
+                    }
+                });
+            }
             return;
         };
         let line_height = self.line_height;
@@ -2773,12 +2799,16 @@ impl Element for Inline {
                 } else {
                     0.
                 };
-                let runs = crate::ui::role_gradient::runs_for(
+                // The emoji keep the font `shape` measured them in.
+                let runs = crate::emoji_font::split_runs(
                     text,
-                    &fragment.shaped,
-                    &run_for(piece, 0),
-                    colors,
-                    offset,
+                    crate::ui::role_gradient::runs_for(
+                        text,
+                        &fragment.shaped,
+                        &run_for(piece, 0),
+                        colors,
+                        offset,
+                    ),
                 );
                 Some(window.text_system().shape_line(
                     SharedString::from(text.to_owned()),

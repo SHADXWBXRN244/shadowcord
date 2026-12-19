@@ -217,20 +217,30 @@ pub struct EditorStyle {
 }
 
 impl EditorStyle {
-    /// Returns the active font for this editor, following theme UI font / weight overrides when
-    /// the style uses the default UI family (`gg sans`).
+    /// Returns the active font for this editor: the UI font of the theme or the FontLoader plugin, and the theme's
+    /// weight, when the style uses the default UI family (`gg sans`).
     fn resolved_font(&self) -> Font {
-        let mut font = self.font.clone();
-        if font.family.as_ref() == "gg sans" && crate::themes::is_active() {
-            font.family = crate::ui::ui_font();
-            if (font.weight.0 - 400.).abs() < f32::EPSILON
-                && let Some(weight) = crate::ui::ui_font_weight()
-            {
-                font.weight = weight;
-            }
-        }
-        font
+        follow_ui_font(
+            self.font.clone(),
+            crate::ui::ui_font(),
+            crate::ui::ui_font_weight(),
+        )
     }
+}
+
+/// `font` in the UI `family` and `weight` when it is in the default UI family. The message box inherits the page's
+/// `--font-primary` as any other text does (`body{font-family:var(--font-primary)}`), so a font that replaces it
+/// reaches the box too. `weight` replaces only the regular weight.
+fn follow_ui_font(mut font: Font, family: SharedString, weight: Option<gpui::FontWeight>) -> Font {
+    if font.family.as_ref() == "gg sans" {
+        font.family = family;
+        if (font.weight.0 - 400.).abs() < f32::EPSILON
+            && let Some(weight) = weight
+        {
+            font.weight = weight;
+        }
+    }
+    font
 }
 
 /// Blink's caret rhythm (`LayoutTheme::CaretBlinkInterval`, which on Windows is the system's `GetCaretBlinkTime`, 530 ms
@@ -1928,15 +1938,15 @@ fn shape(editor: &Editor, width: Option<Pixels>, window: &Window) -> Vec<(Line, 
     let marked = editor.buffer.marked();
     let voids = editor.atoms();
     let resolved_style;
-    let style: &EditorStyle =
-        if crate::themes::is_active() && editor.style.font.family.as_ref() == "gg sans" {
-            let mut s = (*editor.style).clone();
-            s.font = editor.style.resolved_font();
-            resolved_style = s;
-            &resolved_style
-        } else {
-            &editor.style
-        };
+    let font = editor.style.resolved_font();
+    let style: &EditorStyle = if font != editor.style.font {
+        let mut s = (*editor.style).clone();
+        s.font = font;
+        resolved_style = s;
+        &resolved_style
+    } else {
+        &editor.style
+    };
     let preview = !editor.masked && editor.markdown && mp::enabled();
     let token_spans = editor.token_spans();
     let line_styles = if preview {
@@ -2504,6 +2514,35 @@ mod scroll_tests {
         // Above the view: scroll up until the line's top meets the view's top, never past the start.
         assert_eq!(scroll_to_caret(-50., 100., 400., 80., 22.), Some(-30.));
         assert_eq!(scroll_to_caret(-10., 100., 400., 60., 22.), Some(0.));
+    }
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::follow_ui_font;
+    use gpui::{FontWeight, SharedString, font};
+
+    #[test]
+    fn the_box_takes_a_ui_font_with_no_theme_on() {
+        // FontLoader's Georgia, no theme: no weight of its own.
+        let georgia = SharedString::new_static("Georgia");
+        let resolved = follow_ui_font(font("gg sans"), georgia.clone(), None);
+        assert_eq!(resolved.family, georgia);
+        assert_eq!(resolved.weight, FontWeight::NORMAL);
+        // A theme's weight replaces the regular weight only.
+        let light = Some(FontWeight(300.));
+        let regular = follow_ui_font(font("gg sans"), georgia.clone(), light);
+        assert_eq!(regular.weight, FontWeight(300.));
+        let mut bold = font("gg sans");
+        bold.weight = FontWeight::BOLD;
+        assert_eq!(
+            follow_ui_font(bold, georgia.clone(), light).weight,
+            FontWeight::BOLD
+        );
+        // A box in another family keeps it.
+        let mono = follow_ui_font(font("gg sans mono"), georgia, light);
+        assert_eq!(mono.family.as_ref(), "gg sans mono");
+        assert_eq!(mono.weight, FontWeight::NORMAL);
     }
 }
 

@@ -467,7 +467,7 @@ impl Root {
         self.embed_text_sized(text, key, 14., line)
     }
 
-    fn embed_inline_block(
+    pub(super) fn embed_inline_block(
         &self,
         spans: &[Span],
         text_color: gpui::Hsla,
