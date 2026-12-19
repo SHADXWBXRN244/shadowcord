@@ -208,11 +208,12 @@ impl Palette {
     pub(super) fn card_backdrop(&self, banner_height: f32) -> Option<gpui::Div> {
         let theme = self.theme.as_ref()?;
         let (start, end) = theme.card_gradient_stops();
+        let radius = super::theme_radii().lg_or(16.);
         Some(
             div()
                 .absolute()
                 .inset_0()
-                .rounded_t(px(16.))
+                .rounded_t(px(radius))
                 .flex()
                 .flex_col()
                 .child(
@@ -220,7 +221,7 @@ impl Palette {
                         .w_full()
                         .h(px(banner_height))
                         .flex_none()
-                        .rounded_t(px(16.))
+                        .rounded_t(px(radius))
                         .bg(start),
                 )
                 .child(div().w_full().flex_1().bg(linear_gradient(
@@ -1005,7 +1006,7 @@ impl Root {
                         .py(px(1.))
                         .border_1()
                         .border_color(palette.token("--border-muted"))
-                        .rounded(px(8.))
+                        .rounded(px(super::theme_radii().sm_or(8.)))
                         .bg(palette.pill_background(false))
                         .hover(move |this| this.bg(hover))
                 })
@@ -1034,7 +1035,7 @@ impl Root {
             .px(px(6.))
             .border_1()
             .border_color(palette.token("--border-muted"))
-            .rounded(px(8.))
+            .rounded(px(super::theme_radii().sm_or(8.)))
             .bg(palette.pill_background(false))
             .flex()
             .items_center()
@@ -2630,7 +2631,7 @@ impl Root {
                     .h(px(40.))
                     .rounded(px(8.))
                     .border_1()
-                    .border_color(palette.token("--border-muted"))
+                    .border_color(palette.token("--control-secondary-border-default"))
                     .bg(palette.token("--control-secondary-background-default"))
                     .hover({
                         let hover = palette.token("--control-secondary-background-hover");

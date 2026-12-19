@@ -201,6 +201,8 @@ struct Spec {
     status: Status,
     tint: [u8; 4],
     ring: Option<SpeakingRing>,
+    square_avatar: bool,
+    square_status_border: Option<[u8; 4]>,
 }
 
 impl Spec {
@@ -218,7 +220,15 @@ impl Spec {
             status,
             tint,
             ring,
+            square_avatar: false,
+            square_status_border: None,
         }
+    }
+
+    fn with_theme(mut self, square_avatar: bool, square_status_border: Option<[u8; 4]>) -> Self {
+        self.square_avatar = square_avatar;
+        self.square_status_border = square_status_border;
+        self
     }
 }
 
@@ -529,27 +539,55 @@ fn compose_with_hover(
                 (ax, ay, x, y, pixel)
             }
         };
-        let cutout = 1. - status_cutout(ax, ay, spec, false, feather);
+        let use_square_status = spec.square_status_border.is_some()
+            && !matches!(spec.status, Status::Hidden | Status::Typing);
+        let cutout = if use_square_status {
+            1.
+        } else {
+            1. - status_cutout(ax, ay, spec, false, feather)
+        };
+        let avatar_shape = if spec.square_avatar {
+            if ax >= 0. && ay >= 0. && ax <= geometry.base && ay <= geometry.base {
+                1.
+            } else {
+                0.
+            }
+        } else {
+            circle(
+                ax,
+                ay,
+                geometry.base / 2.,
+                geometry.base / 2.,
+                geometry.base / 2.,
+                feather,
+            )
+        };
         let mut output = [0.; 4];
         if let Some(pixel) = avatar_pixel {
-            over(
-                &mut output,
-                pixel,
-                circle(
-                    ax,
-                    ay,
-                    geometry.base / 2.,
-                    geometry.base / 2.,
-                    geometry.base / 2.,
-                    feather,
-                ) * cutout,
-            );
+            over(&mut output, pixel, avatar_shape * cutout);
         }
         if let Some(ring) = spec.ring {
-            let half = geometry.base / 2.;
-            let outer = circle(ax, ay, half, half, half, feather);
-            let backing_inner = circle(ax, ay, half, half, (half - 3.).max(0.), feather);
-            let ring_inner = circle(ax, ay, half, half, (half - 2.).max(0.), feather);
+            let (outer, backing_inner, ring_inner) = if spec.square_avatar {
+                let in_rect = |inset: f32| {
+                    if ax >= inset
+                        && ay >= inset
+                        && ax <= geometry.base - inset
+                        && ay <= geometry.base - inset
+                    {
+                        1.
+                    } else {
+                        0.
+                    }
+                };
+                (in_rect(0.), in_rect(3.), in_rect(2.))
+            } else {
+                let half = geometry.base / 2.;
+                (
+                    circle(ax, ay, half, half, half, feather),
+                    circle(ax, ay, half, half, (half - 3.).max(0.), feather),
+                    circle(ax, ay, half, half, (half - 2.).max(0.), feather),
+                )
+            };
             over(
                 &mut output,
                 Rgba(ring.backing),
@@ -564,18 +602,7 @@ fn compose_with_hover(
         if hover_dim {
             // `.overlay_WRLIGC:after` (`--opacity-black-40` = alpha 102/255): applied strictly on the
             // masked avatar circle BELOW the avatar decoration and status badge cutout.
-            over(
-                &mut output,
-                Rgba([0, 0, 0, 102]),
-                circle(
-                    ax,
-                    ay,
-                    geometry.base / 2.,
-                    geometry.base / 2.,
-                    geometry.base / 2.,
-                    feather,
-                ) * cutout,
-            );
+            over(&mut output, Rgba([0, 0, 0, 102]), avatar_shape * cutout);
         }
         if dx >= 0.
             && dy >= 0.
@@ -585,29 +612,50 @@ fn compose_with_hover(
                 image::imageops::sample_bilinear(art, dx / geometry.art, dy / geometry.art)
             })
         {
+            let deco_cutout = if use_square_status {
+                1.
+            } else {
+                1. - status_cutout(ax, ay, spec, true, feather)
+            };
+            over(&mut output, pixel, deco_cutout);
+        }
+        if let Some(border) = spec.square_status_border
+            && !matches!(spec.status, Status::Hidden | Status::Typing)
+        {
+            // CSS `.wrapper_XpIUHy::after`: fixed 8x8 square with 2px border straddling the
+            // bottom-right corner (`bottom: -4px; right: -4px`) across all avatar sizes.
+            let inner = 8.0_f32;
+            let bw = 2.0_f32;
+            let edge = geometry.base + geometry.inset.min(4.0);
+            let outer_min = edge - inner - bw * 2.;
+            let inner_min = outer_min + bw;
+            let inner_max = inner_min + inner;
+            if ax >= outer_min && ay >= outer_min && ax <= edge && ay <= edge {
+                if ax >= inner_min && ay >= inner_min && ax <= inner_max && ay <= inner_max {
+                    over(&mut output, Rgba(spec.tint), 1.);
+                } else {
+                    over(&mut output, Rgba(border), 1.);
+                }
+            }
+        } else {
+            let origin = geometry.center - geometry.status / 2.;
+            let origin_y = if spec.status == Status::Mobile {
+                geometry.center - geometry.status
+            } else {
+                origin
+            };
+            let to_mask = 10. / geometry.status;
             over(
                 &mut output,
-                pixel,
-                1. - status_cutout(ax, ay, spec, true, feather),
+                Rgba(spec.tint),
+                status_mask(
+                    (ax - origin) * to_mask,
+                    (ay - origin_y) * to_mask,
+                    spec.status,
+                    feather * to_mask,
+                ),
             );
         }
-        let origin = geometry.center - geometry.status / 2.;
-        let origin_y = if spec.status == Status::Mobile {
-            geometry.center - geometry.status
-        } else {
-            origin
-        };
-        let to_mask = 10. / geometry.status;
-        over(
-            &mut output,
-            Rgba(spec.tint),
-            status_mask(
-                (ax - origin) * to_mask,
-                (ay - origin_y) * to_mask,
-                spec.status,
-                feather * to_mask,
-            ),
-        );
         let alpha = output[3];
         if alpha > 0. {
             for channel in &mut output[..3] {
@@ -620,7 +668,7 @@ fn compose_with_hover(
 
 /// Applies the official `573435.js` status cutout mask to one decoded animated decoration frame.
 fn mask_decoration_frame(mut frame: RgbaImage, spec: Spec) -> RgbaImage {
-    if spec.status == Status::Hidden {
+    if spec.status == Status::Hidden || spec.square_status_border.is_some() {
         return frame;
     }
     let (w, h) = frame.dimensions();
@@ -1597,7 +1645,25 @@ impl Root {
         {
             status = Status::Streaming;
         }
-        let tint = color(status.token());
+        let radii = super::theme_radii();
+        let square_avatar = radii.avatar.is_some_and(|r| r <= 0.5);
+        let square_status_border = radii.square_status.then(|| {
+            let border = color("--background-base-lower");
+            [border.r, border.g, border.b, border.a].map(|v| (v * 255.).round() as u8)
+        });
+        let themed_status_token = match status {
+            Status::Online | Status::Mobile | Status::Typing => "--icon-status-online",
+            Status::Idle => "--icon-status-idle",
+            Status::Dnd => "--icon-status-dnd",
+            Status::Offline | Status::Hidden => "--icon-status-offline",
+            Status::Streaming => "--streaming",
+        };
+        let tint = if radii.square_status {
+            crate::themes::color_override(themed_status_token, super::theme())
+                .unwrap_or_else(|| color(status.token()))
+        } else {
+            color(status.token())
+        };
         let tint = [tint.r, tint.g, tint.b, tint.a].map(|value| (value * 255.).round() as u8);
         // Not in the pinned client: PlatformIndicators' `colorMobileIndicator` draws the phone, in the status's colour,
         // for anyone on mobile (`plugin_hooks/platform_indicators.rs`).
@@ -1653,6 +1719,8 @@ impl Root {
             status,
             tint,
             ring: None,
+            square_avatar,
+            square_status_border,
         };
         let deco_animation_layer = if want_anim_deco
             && let Some(anim_img) = anim_deco
@@ -1690,7 +1758,8 @@ impl Root {
         // ring, decoration) before it is drawn.
         let mut make_animation = |hover_dim: bool| {
             live.clone().map(|(key, image)| {
-                let spec = Spec::from_grid(opts.size, grid, status, tint, speaking_ring);
+                let spec = Spec::from_grid(opts.size, grid, status, tint, speaking_ring)
+                    .with_theme(square_avatar, square_status_border);
                 let post_decoration = base_decoration.clone();
                 let decoded: Arc<std::sync::OnceLock<Option<RgbaImage>>> = Arc::default();
                 let post: gif_tiles::Post = Arc::new(move |frame| {
@@ -1704,12 +1773,14 @@ impl Root {
                 });
                 let side = grid.base_px;
                 let key = format!(
-                    "{key}:{}:{}:{}:{baked_sku}:{}:{ring_tag}:{}",
+                    "{key}:{}:{}:{}:{baked_sku}:{}:{ring_tag}:{}:{}:{}",
                     geometry.base as u32,
                     status.shape_tag(),
                     base_decoration.is_some(),
                     u32::from_be_bytes(tint),
-                    u8::from(hover_dim)
+                    u8::from(hover_dim),
+                    u8::from(square_avatar),
+                    square_status_border.map_or(0, u32::from_be_bytes),
                 );
                 self.gif_art_pixels(&key, image, (side, side), 0., Some(post), cx)
             })
@@ -1740,7 +1811,8 @@ impl Root {
                             };
                             let paint_grid = geometry.canvas_grid(window.scale_factor());
                             let spec =
-                                Spec::from_grid(size, paint_grid, status, tint, speaking_ring);
+                                Spec::from_grid(size, paint_grid, status, tint, speaking_ring)
+                                    .with_theme(square_avatar, square_status_border);
                             if let Some((image, retired)) = cache.borrow_mut().frame(
                                 user_id,
                                 scope,
@@ -1801,7 +1873,8 @@ impl Root {
                                 };
                                 let paint_grid = geometry.canvas_grid(window.scale_factor());
                                 let spec =
-                                    Spec::from_grid(size, paint_grid, status, tint, speaking_ring);
+                                    Spec::from_grid(size, paint_grid, status, tint, speaking_ring)
+                                        .with_theme(square_avatar, square_status_border);
                                 if let Some((image, retired)) = cache.borrow_mut().frame(
                                     user_id,
                                     scope,
@@ -1921,6 +1994,8 @@ impl Cache {
             status: Status::Online,
             tint: [69, 163, 102, 255],
             ring: None,
+            square_avatar: false,
+            square_status_border: None,
         };
         let decoration_id = decoration.map(Image::id);
         self.touched.insert(key, now);
@@ -2060,6 +2135,8 @@ mod tests {
             status: Status::Online,
             tint: [0; 4],
             ring: None,
+            square_avatar: false,
+            square_status_border: None,
         };
         for row in 0..100u64 {
             cache.frames.insert(
@@ -2160,6 +2237,8 @@ mod tests {
                     status,
                     tint: [255, 0, 0, 255],
                     ring: None,
+                    square_avatar: false,
+                    square_status_border: None,
                 },
             );
             assert_eq!(masked.get_pixel(check_zero.0, check_zero.1)[3], 0, "{size:?}");
@@ -2175,6 +2254,8 @@ mod tests {
                 status: Status::Hidden,
                 tint: [0; 4],
                 ring: None,
+                square_avatar: false,
+                square_status_border: None,
             },
         );
         assert_eq!(kept, hidden);
@@ -2202,6 +2283,8 @@ mod tests {
                     status: Status::Hidden,
                     tint: [0; 4],
                     ring: None,
+                    square_avatar: false,
+                    square_status_border: None,
                 },
                 false,
             )
@@ -2219,6 +2302,8 @@ mod tests {
                     status: Status::Dnd,
                     tint: [255, 0, 0, 255],
                     ring: None,
+                    square_avatar: false,
+                    square_status_border: None,
                 },
                 false,
             )
@@ -2245,6 +2330,8 @@ mod tests {
                 status: Status::Dnd,
                 tint: [220, 40, 40, 255],
                 ring: None,
+                square_avatar: false,
+                square_status_border: None,
             },
         );
         assert_eq!(rendered.get_pixel(2, 2).0, [10, 200, 150, 255]);
@@ -2281,6 +2368,8 @@ mod tests {
                 status: Status::Mobile,
                 tint: [0, 0, 255, 255],
                 ring: None,
+                square_avatar: false,
+                square_status_border: None,
             };
             let rendered = compose(&avatar, Some(&decoration), spec);
             let at = |x: f32, y: f32| {
@@ -2303,6 +2392,8 @@ mod tests {
             status: Status::Mobile,
             tint: [0, 0, 255, 255],
             ring: None,
+            square_avatar: false,
+            square_status_border: None,
         };
         assert_eq!(status_cutout(20.4, 15.4, spec, false, 0.01), 1.);
         assert_eq!(status_cutout(20.4, 15.4, spec, true, 0.01), 0.);
@@ -2319,6 +2410,8 @@ mod tests {
             status: Status::Dnd,
             tint: [0, 0, 255, 255],
             ring: None,
+            square_avatar: false,
+            square_status_border: None,
         };
         let rendered = compose(&avatar, Some(&decoration), spec);
         assert_eq!(rendered.get_pixel(302, 302)[3], 0); // DND bar.
@@ -2373,6 +2466,8 @@ mod tests {
                 status: Status::Dnd,
                 tint: [0xda, 0x3e, 0x44, 0xff],
                 ring: None,
+                square_avatar: false,
+                square_status_border: None,
             },
         );
         assert_eq!(rendered.get_pixel(301, 271).0, [0xda, 0x3e, 0x44, 0xff]);
@@ -2394,6 +2489,8 @@ mod tests {
             status: Status::Online,
             tint: [1, 2, 3, 255],
             ring: None,
+            square_avatar: false,
+            square_status_border: None,
         };
         let (first, retired) = cache.frame(1, "member", &source, None, spec, false).unwrap();
         assert!(retired.is_none());
@@ -2454,6 +2551,8 @@ mod tests {
                 status: Status::Online,
                 tint: [0, 255, 0, 255],
                 ring: None,
+                square_avatar: false,
+                square_status_border: None,
             },
         );
         assert_eq!(image.get_pixel(760, 630)[3], 0); // 13px from center, inside the 14px cutout.
@@ -2479,6 +2578,8 @@ mod tests {
                 status: Status::Online,
                 tint: [0, 255, 0, 255],
                 ring: None,
+                square_avatar: false,
+                square_status_border: None,
             },
         );
         // Center in artwork coordinates is 12 + 100 = 112px -> 1120 at 10x; 19px above center (930) is inside the 20px hole.
@@ -2503,6 +2604,8 @@ mod tests {
                     color: [35, 165, 90, 255],
                     backing: [20, 22, 26, 255],
                 }),
+                square_avatar: false,
+                square_status_border: None,
             },
         );
         // Top rim (ax=16, ay=1 -> x=19.2, y=4.2): green speaking ring.
@@ -2533,6 +2636,8 @@ mod tests {
             status: Status::Online,
             tint: [69, 163, 102, 255],
             ring: None,
+            square_avatar: false,
+            square_status_border: None,
         };
         let plain = compose_with_hover(&avatar, Some(&deco), spec, false);
         let dimmed = compose_with_hover(&avatar, Some(&deco), spec, true);
@@ -2711,6 +2816,8 @@ mod tests {
             status: Status::Online,
             tint: [69, 163, 102, 255],
             ring: None,
+            square_avatar: false,
+            square_status_border: None,
         };
         let speaking = Spec {
             ring: Some(SpeakingRing {
@@ -2865,5 +2972,39 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn square_avatar_keeps_opaque_corners_and_draws_square_status_badge() {
+        let avatar = RgbaImage::from_pixel(32, 32, Rgba([40, 80, 160, 255]));
+        let g = Size::Member.geometry();
+        let grid = g.canvas_grid(1.);
+        let pad = grid.pad_px;
+        let tint = [0x60, 0xc0, 0x70, 0xff];
+        let border = [0x14, 0x14, 0x14, 0xff];
+        let spec = Spec::from_grid(Size::Member, grid, Status::Online, tint, None)
+            .with_theme(true, Some(border));
+        let composed = compose_with_hover(&avatar, None, spec, false);
+        // Top-left corner of the 32x32 avatar is fully opaque (square, not masked to a circle).
+        assert_eq!(composed.get_pixel(pad, pad).0, [40, 80, 160, 255]);
+        // Bottom-right corner carries the square status color inside its dark border.
+        let status_px = composed.get_pixel(pad + 30, pad + 30).0;
+        assert_eq!(status_px, tint);
+
+        // Modal (120px) keeps a compact 8x8 inner square at the bottom-right corner instead of scaling to ~30px.
+        let modal_avatar = RgbaImage::from_pixel(120, 120, Rgba([40, 80, 160, 255]));
+        let mg = Size::Modal.geometry();
+        let mgrid = mg.canvas_grid(1.);
+        let mpad = mgrid.pad_px;
+        let mspec = Spec::from_grid(Size::Modal, mgrid, Status::Online, tint, None)
+            .with_theme(true, Some(border));
+        let mcomposed = compose_with_hover(&modal_avatar, None, mspec, false);
+        assert_eq!(mcomposed.get_pixel(mpad, mpad).0, [40, 80, 160, 255]);
+        assert_eq!(mcomposed.get_pixel(mpad + 118, mpad + 118).0, tint);
+        // Inside the avatar, well away from the 12x12 outer corner badge, stays avatar blue.
+        assert_eq!(
+            mcomposed.get_pixel(mpad + 100, mpad + 100).0,
+            [40, 80, 160, 255]
+        );
     }
 }

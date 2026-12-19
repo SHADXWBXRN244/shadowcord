@@ -245,6 +245,8 @@ pub fn expand_aliases(tokens: &mut HashMap<String, u32>) {
         ("--interactive-text-default", &["--channels-default", "--icon-default"]),
         ("--interactive-text-hover", &["--interactive-icon-hover"]),
         ("--interactive-text-active", &["--interactive-icon-active"]),
+        ("--badge-background-default", &["--badge-primary-background"]),
+        ("--badge-text-default", &["--badge-primary-text"]),
     ];
 
     let after_legacy = tokens.clone();

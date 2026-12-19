@@ -1766,6 +1766,11 @@ impl Root {
                     .overflow_hidden()
                     .p(px(if large { 12. } else { 8. }))
                     .rounded(px(if large { 12. } else { 8. }))
+                    // `747400`: `.high-contrast-mode .card_Bu4Al8 { border: 1px solid var(--border-strong) }`.
+                    .when(super::settings::client_theme::high_contrast_enabled(), |card| {
+                        card.border_1()
+                            .border_color(palette.token("--border-strong"))
+                    })
                     .bg(card_background)
                     .when(!large && !bot, |card| {
                         card.cursor_pointer()

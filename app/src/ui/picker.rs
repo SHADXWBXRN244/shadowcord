@@ -2231,6 +2231,10 @@ impl Root {
             .h_full()
             .rounded_bl(px(7.))
             .bg(bg)
+            // `174554`: `.high-contrast-mode .wrapper_6AvvhR { border-inline-end: 1px solid var(--border-subtle) }`.
+            .when(super::settings::client_theme::high_contrast_enabled(), |rail| {
+                rail.border_r_1().border_color(color("--border-subtle"))
+            })
             .overflow_hidden()
             .child(
                 div()
@@ -2769,6 +2773,15 @@ impl Root {
                 .when(!selected, |this| {
                     this.hover(|style| style.bg(color("--background-mod-subtle")))
                 })
+                // `678906`: `.high-contrast-mode .navButton_58b0l2` (`--border-subtle`) and
+                // `.navButtonActive_58b0l2` (`--border-normal`).
+                .when(super::settings::client_theme::high_contrast_enabled(), |this| {
+                    this.border_1().border_color(color(if selected {
+                        "--border-normal"
+                    } else {
+                        "--border-subtle"
+                    }))
+                })
                 .child(label)
         };
         let mut tabs = vec![
@@ -3151,7 +3164,15 @@ impl Root {
                     .rounded(px(8.))
                     .border_1()
                     .when(inventory_reply, |d| d.border_0())
-                    .border_color(color("--border-subtle"))
+                    // `148326`: `.high-contrast-mode .wrapper_-sZhZn:not(.emojiPickerHasTabWrapper_-sZhZn)`
+                    // uses `--border-normal`.
+                    .border_color(color(
+                        if tabless && super::settings::client_theme::high_contrast_enabled() {
+                            "--border-normal"
+                        } else {
+                            "--border-subtle"
+                        },
+                    ))
                     .bg(super::settings::client_theme::solid(
                         "--background-surface-high",
                     ))

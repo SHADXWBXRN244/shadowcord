@@ -903,13 +903,14 @@ impl Root {
             }
         });
         let failed = image.is_none() && attachment.is_image() && self.image_has_failed(&key);
+        let radius = super::theme_radii().sm_or(8.);
         let inner_media = div()
             .relative()
             .size_full()
-            .rounded(px(8.))
+            .rounded(px(radius))
             .overflow_hidden()
             .children(image.map(|image| {
-                self.media_image_frozen(image, &key, (w, h), 8., (mosaic_cell, hidden), cx)
+                self.media_image_frozen(image, &key, (w, h), radius, (mosaic_cell, hidden), cx)
             }))
             .when(failed && !hidden, |this| this.child(self.image_failed(cx)))
             .when(!hidden && attachment.is_clip(), |this| {
@@ -964,7 +965,7 @@ impl Root {
             .w(w)
             .h(h)
             .when(mosaic_cell, |this| this.flex_none())
-            .rounded(px(8.))
+            .rounded(px(radius))
             .overflow_hidden()
             .when(!hidden, |this| this.cursor_pointer())
             .bg(base_bg)

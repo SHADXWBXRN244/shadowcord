@@ -348,7 +348,7 @@ impl Root {
                     div()
                         .flex_none()
                         .size(px(40.))
-                        .rounded(px(12.))
+                        .rounded(px(super::theme_radii().rail_icon_or(12.)))
                         .bg(color(if selected {
                             "--background-brand"
                         } else {

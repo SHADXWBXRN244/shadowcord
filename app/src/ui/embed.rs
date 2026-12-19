@@ -1977,7 +1977,7 @@ impl Root {
         let hide_accent = hidden_spoiler || hidden_sensitive;
         let radius = super::theme_layout()
             .and_then(|layout| layout.shell.embed_radius)
-            .unwrap_or(4.);
+            .unwrap_or_else(|| super::theme_radii().xs_or(4.));
         let allow_min_size = hidden_sensitive && outer >= 146.;
 
         let mut body = if hide_accent {

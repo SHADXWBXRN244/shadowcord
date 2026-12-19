@@ -452,16 +452,20 @@ impl Root {
             .parties
             .iter()
             .find_map(|party| self.now_playing_menu(party, cx));
+        let floating = super::theme_layout().is_some();
         div()
-            .parity_left("active-now", 1.)
-            .flex_grow_0()
-            .flex_shrink_1()
-            .flex_basis(relative(0.3))
-            .min_w(px(360.))
-            .max_w(px(420.))
-            .h_full()
-            .border_l_1()
-            .border_color(color("--border-subtle"))
+            .parity_left("active-now", if floating { 0. } else { 1. })
+            .when(floating, |d| d.size_full())
+            .when(!floating, |d| {
+                d.flex_grow_0()
+                    .flex_shrink_1()
+                    .flex_basis(relative(0.3))
+                    .min_w(px(360.))
+                    .max_w(px(420.))
+                    .h_full()
+                    .border_l_1()
+                    .border_color(color("--border-subtle"))
+            })
             .child(
                 div()
                     .relative()
@@ -482,7 +486,7 @@ impl Root {
                                         .parity("active-card")
                                         .mt(px(9.))
                                         .p(px(16.))
-                                        .rounded(px(8.))
+                                        .rounded(px(super::theme_radii().sm_or(8.)))
                                         .bg(color("--background-base-low"))
                                         .text_center()
                                         .child(text(
@@ -570,7 +574,11 @@ impl Root {
             if let Some(image) = self.images.get(url) {
                 return img(image.clone())
                     .size(px(size))
-                    .rounded(px(if size == 24. || size == 32. { 4. } else { 0. }))
+                    .rounded(px(if size == 24. || size == 32. {
+                        super::theme_radii().xs_or(4.)
+                    } else {
+                        0.
+                    }))
                     .into_any_element();
             }
         }
@@ -609,7 +617,7 @@ impl Root {
                     .unwrap_or_else(|| {
                         div()
                             .size_full()
-                            .rounded_full()
+                            .rounded(px(super::theme_radii().round_or(16.)))
                             .relative()
                             .bg(color("--background-surface-high"))
                             .flex()
@@ -622,7 +630,7 @@ impl Root {
                                     .right(px(-4.))
                                     .bottom(px(-4.))
                                     .size(px(20.))
-                                    .rounded_full()
+                                    .rounded(px(super::theme_radii().round_or(10.)))
                                     .bg(super::settings::client_theme::solid(
                                         "--background-base-low",
                                     )),
@@ -636,7 +644,7 @@ impl Root {
                     .right(px(-2.))
                     .bottom(px(-2.))
                     .size(px(16.))
-                    .rounded_full()
+                    .rounded(px(super::theme_radii().round_or(8.)))
                     .bg(color(if super::theme() == dc_tokens::Theme::Light {
                         "--primary-300"
                     } else {
@@ -770,7 +778,7 @@ impl Root {
             )
             .p(px(16.))
             .h(px(68.))
-            .rounded_t(px(15.))
+            .rounded_t(px(super::theme_radii().lg_or(15.)))
             .bg(color("--background-mod-muted"))
             .child(
                 div()
@@ -797,7 +805,7 @@ impl Root {
                             div()
                                 .size(px(24.))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(super::theme_radii().round_or(12.)))
                                 .bg(color("--background-mod-subtle"))
                                 .flex()
                                 .items_center()
@@ -952,7 +960,7 @@ impl Root {
             .w_full()
             .border_1()
             .border_color(color("--border-subtle"))
-            .rounded(px(16.))
+            .rounded(px(super::theme_radii().lg_or(16.)))
             .overflow_hidden()
             .bg(super::settings::client_theme::solid(if menu_open {
                 "--background-surface-higher"
@@ -1027,7 +1035,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(12.))
+                    .rounded(px(super::theme_radii().md_or(12.)))
                     .bg(color("--background-base-lower")),
                 )
             })
@@ -1118,7 +1126,11 @@ impl Root {
                             img(art)
                                 .size(px(32.))
                                 .object_fit(ObjectFit::Cover)
-                                .rounded(px(if music { 0. } else { 4. }))
+                                .rounded(px(if music {
+                                    0.
+                                } else {
+                                    super::theme_radii().xs_or(4.)
+                                }))
                                 .into_any_element()
                         })
                         .unwrap_or_else(|| self.active_now_art(application, 32., cx)),
@@ -1138,7 +1150,7 @@ impl Root {
                         .right(px(-4.))
                         .bottom(px(-4.))
                         .size(px(16.))
-                        .rounded_full()
+                        .rounded(px(super::theme_radii().round_or(8.)))
                         .border_2()
                         .border_color(super::settings::client_theme::solid(
                             "--background-base-low",
@@ -1150,7 +1162,7 @@ impl Root {
                         .child(
                             img(small)
                                 .size_full()
-                                .rounded_full()
+                                .rounded(px(super::theme_radii().round_or(8.)))
                                 .object_fit(ObjectFit::Cover),
                         ),
                 )
@@ -1312,7 +1324,7 @@ impl Root {
                     .child(
                         text(dc_intl::t("dI3q4h"), 12., 16., 600., "--white")
                             .px(px(8.))
-                            .rounded(px(8.))
+                            .rounded(px(super::theme_radii().sm_or(8.)))
                             .bg(color("--status-danger")),
                     ),
             )
@@ -1323,7 +1335,7 @@ impl Root {
                     .mt(px(12.))
                     .w_full()
                     .aspect_ratio(16. / 9.)
-                    .rounded(px(8.))
+                    .rounded(px(super::theme_radii().sm_or(8.)))
                     .overflow_hidden()
                     .relative()
                     .bg(color("--background-mod-normal"))
@@ -1331,7 +1343,7 @@ impl Root {
                         tile.child(
                             img(preview)
                                 .size_full()
-                                .rounded(px(8.))
+                                .rounded(px(super::theme_radii().sm_or(8.)))
                                 .object_fit(ObjectFit::Contain),
                         )
                             .child(
@@ -1347,7 +1359,7 @@ impl Root {
                                         div()
                                             .px(px(12.))
                                             .py(px(6.))
-                                            .rounded_full()
+                                            .rounded(px(super::theme_radii().round_or(16.)))
                                             .bg(color("--opacity-black-60"))
                                             .text_size(px(14.))
                                             .line_height(px(18.))

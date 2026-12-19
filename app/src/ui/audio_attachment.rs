@@ -13,7 +13,7 @@
 
 use super::tooltip::{Side, Tip};
 use super::voice_message::{Hub, Load, fraction_of};
-use super::{MONO, Root, color, icon};
+use super::{Root, color, icon};
 use crate::parity::Parity;
 use dc_state::{Attachment, Message};
 use dc_tokens::Theme;
@@ -414,7 +414,7 @@ impl Root {
             .flex_none()
             .m(px(4.))
             .h(px(12.))
-            .font_family(MONO)
+            .font_family(super::ui_code_font())
             .text_size(px(12.))
             .line_height(px(12.))
             .font_weight(FontWeight::MEDIUM)
@@ -532,7 +532,7 @@ impl Root {
             .w_full()
             .h(px(32.))
             .mt(px(4.))
-            .rounded(px(8.))
+            .rounded(px(super::theme_radii().sm_or(8.)))
             .bg(color("--opacity-black-40"))
             .child(div().flex_none().mr(px(8.)).child(play))
             .child(time)
@@ -568,7 +568,7 @@ impl Root {
             .w(px(432.))
             .max_w_full()
             .p(px(16.))
-            .rounded(px(8.))
+            .rounded(px(super::theme_radii().sm_or(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-base-lower"))
@@ -765,7 +765,7 @@ impl Root {
             .p(px(16.))
             .border_1()
             .border_color(color("--border-subtle"))
-            .rounded(px(8.))
+            .rounded(px(super::theme_radii().sm_or(8.)))
             .bg(super::settings::client_theme::solid(
                 "--background-base-lower",
             ))

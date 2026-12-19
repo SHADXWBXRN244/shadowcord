@@ -195,7 +195,7 @@ impl Root {
                     .h(px(row_h - 2.))
                     .w(px(self.sidebar_row_width() + 8. - space_xs))
                     .px(px(space_xs))
-                    .rounded(px(8.))
+                    .rounded(px(super::theme_radii().sm_or(8.)))
                     .flex()
                     .items_center()
                     .gap(px(space_xs))

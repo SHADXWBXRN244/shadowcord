@@ -650,6 +650,7 @@ struct ThemesUiState {
     last_hot_reload: Instant,
     fallback_fonts_requested: HashSet<String>,
     fallback_fonts_registered: HashSet<String>,
+    font_wait_timer_armed: bool,
 }
 
 impl Default for ThemesUiState {
@@ -668,6 +669,7 @@ impl Default for ThemesUiState {
             last_hot_reload: Instant::now() - Duration::from_secs(10),
             fallback_fonts_requested: HashSet::new(),
             fallback_fonts_registered: HashSet::new(),
+            font_wait_timer_armed: false,
         }
     }
 }
@@ -786,11 +788,38 @@ impl Root {
             });
         }
 
-        // 2. Register any newly downloaded `@font-face` files into GPUI's DirectWrite/text system
-        let new_fonts = themes::take_unregistered_font_bytes(base_theme);
+        // 2. Register any newly downloaded `@font-face` files into GPUI's DirectWrite/text system.
+        //    If a batch fails (e.g. one malformed face), register remaining faces individually so
+        //    a single bad file never blocks the rest of the theme's fonts.
+        let (new_fonts, next_wait) = themes::take_unregistered_font_bytes(base_theme);
         if !new_fonts.is_empty() {
-            let cows: Vec<Cow<'static, [u8]>> = new_fonts.into_iter().map(Cow::Owned).collect();
-            let _ = window.text_system().add_fonts(cows);
+            let cows: Vec<Cow<'static, [u8]>> = new_fonts.iter().cloned().map(Cow::Owned).collect();
+            if window.text_system().add_fonts(cows).is_err() {
+                for face in new_fonts {
+                    let _ = window.text_system().add_fonts(vec![Cow::Owned(face)]);
+                }
+            }
+        }
+        if let Some(delay) = next_wait {
+            let arm = UI_STATE.with(|s| {
+                let mut st = s.borrow_mut();
+                if st.font_wait_timer_armed {
+                    false
+                } else {
+                    st.font_wait_timer_armed = true;
+                    true
+                }
+            });
+            if arm {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(delay + Duration::from_millis(50))
+                        .await;
+                    UI_STATE.with(|s| s.borrow_mut().font_wait_timer_armed = false);
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+            }
         }
 
         // 3. Fallback: if a theme sets `--font: 'Figtree'` or `--code-font: 'JetBrains Mono'` without
@@ -802,6 +831,9 @@ impl Root {
             let Some(family) = maybe_family else {
                 continue;
             };
+            if themes::has_font_faces_for(base_theme, &family) {
+                continue;
+            }
             let already_handled = UI_STATE.with(|s| {
                 let st = s.borrow();
                 st.fallback_fonts_registered.contains(&family)
@@ -3217,7 +3249,7 @@ impl Root {
                     " ({prefix} {})",
                     diag.unsupported_samples
                         .iter()
-                        .take(3)
+                        .take(8)
                         .cloned()
                         .collect::<Vec<_>>()
                         .join(", ")

@@ -203,6 +203,7 @@ impl From<&'static str> for StyleColor {
     }
 }
 
+#[derive(Clone)]
 pub struct EditorStyle {
     pub font: Font,
     pub size: f32,
@@ -213,6 +214,23 @@ pub struct EditorStyle {
     pub placeholder_italic: bool,
     pub selection: StyleColor,
     pub caret: StyleColor,
+}
+
+impl EditorStyle {
+    /// Returns the active font for this editor, following theme UI font / weight overrides when
+    /// the style uses the default UI family (`gg sans`).
+    fn resolved_font(&self) -> Font {
+        let mut font = self.font.clone();
+        if font.family.as_ref() == "gg sans" && crate::themes::is_active() {
+            font.family = crate::ui::ui_font();
+            if (font.weight.0 - 400.).abs() < f32::EPSILON
+                && let Some(weight) = crate::ui::ui_font_weight()
+            {
+                font.weight = weight;
+            }
+        }
+        font
+    }
 }
 
 /// Blink's caret rhythm (`LayoutTheme::CaretBlinkInterval`, which on Windows is the system's `GetCaretBlinkTime`, 530 ms
@@ -1114,7 +1132,7 @@ impl Editor {
     /// contents (`hugContents_CJLDJI`, whose hidden sizer holds the text or the placeholder) measures.
     pub fn hugged_width(&self, window: &Window) -> Pixels {
         let (shown, font, color) = if self.buffer.is_empty() {
-            let mut font = self.style.font.clone();
+            let mut font = self.style.resolved_font();
             if self.style.placeholder_italic {
                 font.style = gpui::FontStyle::Italic;
             }
@@ -1126,7 +1144,7 @@ impl Editor {
         } else {
             (
                 SharedString::from(self.buffer.text().replace('\n', " ")),
-                self.style.font.clone(),
+                self.style.resolved_font(),
                 self.style.text.resolve(),
             )
         };
@@ -1807,7 +1825,7 @@ fn styled_runs(
                 font.style = gpui::FontStyle::Italic;
             }
             if flag & mp::CODE != 0 {
-                font.family = "gg sans mono".into();
+                font.family = active_code_font();
             }
             if flag & mp::UNDERLINE != 0 {
                 underline = true;
@@ -1909,7 +1927,16 @@ fn shape(editor: &Editor, width: Option<Pixels>, window: &Window) -> Vec<(Line, 
     let text = editor.buffer.text();
     let marked = editor.buffer.marked();
     let voids = editor.atoms();
-    let style = &editor.style;
+    let resolved_style;
+    let style: &EditorStyle =
+        if crate::themes::is_active() && editor.style.font.family.as_ref() == "gg sans" {
+            let mut s = (*editor.style).clone();
+            s.font = editor.style.resolved_font();
+            resolved_style = s;
+            &resolved_style
+        } else {
+            &editor.style
+        };
     let preview = !editor.masked && editor.markdown && mp::enabled();
     let token_spans = editor.token_spans();
     let line_styles = if preview {
@@ -2107,7 +2134,7 @@ impl Element for EditorElement {
                         None => editor.placeholder.clone(),
                     };
                     if !hint.is_empty() {
-                        let mut font = editor.style.font.clone();
+                        let mut font = editor.style.resolved_font();
                         if editor.style.placeholder_italic {
                             font.style = gpui::FontStyle::Italic;
                         }
@@ -2289,7 +2316,7 @@ impl Element for EditorElement {
         }
 
         if let Some(placeholder) = placeholder {
-            let mut placeholder_font = style.font.clone();
+            let mut placeholder_font = style.resolved_font();
             if style.placeholder_italic {
                 placeholder_font.style = gpui::FontStyle::Italic;
             }

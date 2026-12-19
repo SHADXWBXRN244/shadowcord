@@ -364,6 +364,7 @@ impl Root {
                     None,
                 ),
             };
+        let rail_icon_radius = super::theme_radii().rail_icon_or(12.);
         let glyph: AnyElement = match self.rail_app_icon() {
             Some(picture) => {
                 let source = RailIconSource(picture);
@@ -371,7 +372,7 @@ impl Root {
                     window.use_asset::<RailIcon>(&source, cx).flatten().map(Ok)
                 })
                 .size(px(40.))
-                .rounded(px(12.))
+                .rounded(px(rail_icon_radius))
                 .flex_none()
                 .into_any_element()
             }
@@ -422,7 +423,7 @@ impl Root {
                         cx,
                     )
                     .size(px(40.))
-                    .rounded(px(12.))
+                    .rounded(px(rail_icon_radius))
                     .relative()
                     .bg(background)
                     .children(tile_image.map(|image| {
@@ -431,7 +432,7 @@ impl Root {
                             .top_0()
                             .left_0()
                             .size(px(40.))
-                            .rounded(px(12.))
+                            .rounded(px(rail_icon_radius))
                     }))
                     .flex()
                     .items_center()
@@ -470,11 +471,18 @@ impl Root {
         label: &str,
         selected: bool,
     ) -> gpui::Stateful<gpui::Div> {
+        let surfaces = super::theme_surfaces();
         let tint = if selected {
             "--text-strong"
         } else {
             "--text-muted"
         };
+        let tint_color = if selected {
+            surfaces.dm_item_selected_color.map(gpui::rgba)
+        } else {
+            surfaces.dm_item_color.map(gpui::rgba)
+        }
+        .unwrap_or_else(|| color(tint));
         div()
             .id(id)
             .flex_none()
@@ -487,7 +495,7 @@ impl Root {
                     .h(px(38.))
                     .w(px(self.sidebar_row_width()))
                     .pl(px(self.ui_density().space_xs()))
-                    .rounded(px(8.))
+                    .rounded(px(super::theme_radii().sm_or(8.)))
                     .flex()
                     .items_center()
                     .gap(px(12.))
@@ -504,7 +512,7 @@ impl Root {
                     // `.interactive_zln_tS:hover` and `:active` (834050) override `.interactiveSelected_zln_tS`.
                     .hover(|style| style.bg(color("--interactive-background-hover")))
                     .active(|style| style.bg(color("--interactive-background-selected")))
-                    .child(icon(name, 20., tint))
+                    .child(icon(name, 20., tint).text_color(tint_color))
                     .child(
                         div()
                             .when(id == "friends" || id == "message-requests", |label| {
@@ -513,7 +521,7 @@ impl Root {
                             .text_size(px(16.))
                             .line_height(px(20.))
                             .font_weight(FontWeight(500.))
-                            .text_color(color(tint))
+                            .text_color(tint_color)
                             .child(label.to_owned()),
                     )
                     .children(if id == "friends" {
@@ -693,11 +701,26 @@ impl Root {
                         .w(px(self.sidebar_row_width()))
                         .pl(px(self.ui_density().space_xs() + slide.offset))
                         .pr(px(self.ui_density().space_xs()))
-                        .rounded(px(8.))
+                        .rounded(px(super::theme_radii().sm_or(8.)))
                         .flex()
                         .items_center()
                         .gap(px(12.))
-                        .text_color(color(tint))
+                        .text_color({
+                            let surfaces = super::theme_surfaces();
+                            if row_selected && !hovered {
+                                surfaces
+                                    .dm_item_selected_color
+                                    .map(gpui::rgba)
+                                    .unwrap_or_else(|| color(tint))
+                            } else if !hovered && !row_selected {
+                                surfaces
+                                    .dm_item_color
+                                    .map(gpui::rgba)
+                                    .unwrap_or_else(|| color(tint))
+                            } else {
+                                color(tint)
+                            }
+                        })
                         // `.interactive_zln_tS:hover`, `:active` and `.interactiveSelected_zln_tS` (834050; `s || eo` in
                         // 181254): hover overrides the selected fill and active restores it.
                         .when(row_selected, |this| {
@@ -753,7 +776,24 @@ impl Root {
                                 .flex()
                                 .flex_col()
                                 .items_start()
-                                .text_color(color(look.text))
+                                .text_color({
+                                    let surfaces = super::theme_surfaces();
+                                    if !look.highlighted && !look.dimmed && !hovered {
+                                        if row_selected {
+                                            surfaces
+                                                .dm_item_selected_color
+                                                .map(gpui::rgba)
+                                                .unwrap_or_else(|| color(look.text))
+                                        } else {
+                                            surfaces
+                                                .dm_item_color
+                                                .map(gpui::rgba)
+                                                .unwrap_or_else(|| color(look.text))
+                                        }
+                                    } else {
+                                        color(look.text)
+                                    }
+                                })
                                 .child(
                                     div()
                                         .relative()
@@ -939,7 +979,7 @@ impl Root {
                                     .id(SharedString::from(format!("dm-close-{id}")))
                                     .size(px(if show_nameplate { 24. } else { 18. }))
                                     .flex_none()
-                                    .rounded_full()
+                                    .rounded(px(super::theme_radii().round_or(12.)))
                                     .when(show_nameplate, |this| {
                                         this.bg(gpui::hsla(0., 0., 0., 0.35))
                                     })
@@ -983,7 +1023,7 @@ impl Root {
             .ml(px(7.5))
             .h(px(16.))
             .px(px(4.))
-            .rounded(px(4.))
+            .rounded(px(super::theme_radii().xs_or(4.)))
             .bg(color("--background-mod-strong"))
             .flex()
             .items_center()
@@ -1119,9 +1159,6 @@ impl Root {
                         .inset_0()
                         .border_l_1()
                         .border_t_1()
-                        .when(self.pref_on("high_contrast_mode", false), |frame| {
-                            frame.border_r_1()
-                        })
                         .rounded_tl(px(12.))
                         .border_color(color("--app-frame-border")),
                 )
@@ -1146,13 +1183,14 @@ impl Root {
                                 this.open_quick_switcher(window, cx);
                             }))
                             .h(px(32.))
-                            .rounded(px(8.))
-                            .bg(color("--background-mod-subtle"))
-                            .when(self.pref_on("high_contrast_mode", false), |button| {
+                            .rounded(px(super::theme_radii().sm_or(8.)))
+                            // Module 596339 renders `variant="secondary" size="sm"` (`384209` `.secondary_F7qvhY`):
+                            // `--control-secondary-background-default` + `--control-secondary-border-default`.
+                            .bg(color("--control-secondary-background-default"))
+                            .when(super::settings::client_theme::high_contrast_enabled(), |button| {
                                 button
                                     .border_1()
-                                    .border_color(color("--input-border-default"))
-                                    .bg(color("--input-background-default"))
+                                    .border_color(color("--control-secondary-border-default"))
                             })
                             .flex()
                             .items_center()
@@ -1274,7 +1312,7 @@ impl Root {
                                                     .id("nitro-offer-unacked-pill")
                                                     .py(px(1.))
                                                     .px(px(6.))
-                                                    .rounded(px(8.))
+                                                    .rounded(px(super::theme_radii().round_or(8.)))
                                                     .bg(gpui::linear_gradient(
                                                         90.,
                                                         gpui::linear_color_stop(
@@ -1356,7 +1394,7 @@ impl Root {
                                                         .id("nitro-offer-countdown-pill")
                                                         .py(px(1.))
                                                         .px(px(6.))
-                                                        .rounded(px(8.))
+                                                        .rounded(px(super::theme_radii().round_or(8.)))
                                                         .bg(pill_bg)
                                                         .flex()
                                                         .items_center()
@@ -1403,7 +1441,7 @@ impl Root {
                                                 .top(px(12.))
                                                 .h(px(16.))
                                                 .px(px(8.))
-                                                .rounded(px(8.))
+                                                .rounded(px(super::theme_radii().round_or(8.)))
                                                 .bg(color("--badge-expressive-background"))
                                                 .flex()
                                                 .items_center()
@@ -1539,20 +1577,22 @@ impl Root {
                     // `scroller_Bce46W::-webkit-scrollbar-track { margin-bottom: 16px }` (+4px clear above user panel).
                     .child(self.dm_scroll.bar_with_bottom(20.)),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .h((self.user_panel_height.unwrap_or(px(58.)) - px(8.)).max(px(0.))),
-            )
-            .children(super::settings::client_theme::active().is_none().then(|| {
-                div()
-                    .absolute()
-                    .left_0()
-                    .right(px(1.))
-                    .bottom_0()
-                    .h(px(8.))
-                    .bg(color("--background-base-lowest"))
-            }))
+            .when(super::theme_layout().is_none(), |list| {
+                list.child(
+                    div()
+                        .flex_none()
+                        .h((self.user_panel_height.unwrap_or(px(58.)) - px(8.)).max(px(0.))),
+                )
+                .children(super::settings::client_theme::active().is_none().then(|| {
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right(px(1.))
+                        .bottom_0()
+                        .h(px(8.))
+                        .bg(color("--background-base-lowest"))
+                }))
+            })
     }
 
     /// `FriendsStore.isInitialized()` (module 595623): true from the session's own `CONNECTION_OPEN`. A READY replayed
@@ -1588,6 +1628,79 @@ impl Root {
         self.friends_fall_back_to_add(cx);
         let people = self.friends_people(window, cx);
         let wide = f32::from(window.viewport_size().width) > 1200.;
+        let layout = super::theme_layout();
+        let header: AnyElement = match layout {
+            Some(layout) => {
+                let raw_header = self.friends_header(cx);
+                let content = if self.chat_title_gap().is_some() {
+                    div()
+                        .flex()
+                        .items_center()
+                        .w_full()
+                        .pr(px(4.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .overflow_hidden()
+                                .child(raw_header),
+                        )
+                        .child(self.titlebar_actions(true, cx))
+                        .into_any_element()
+                } else {
+                    raw_header.into_any_element()
+                };
+                super::theme_panel("panel-frame-friends-header", layout, content)
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .when(!super::has_theme_panel_labels(), |p| p.overflow_hidden())
+                    .mb(px(layout.gap))
+                    .into_any_element()
+            }
+            None => self.friends_header(cx).into_any_element(),
+        };
+        let people_col = div()
+            .parity("people-column")
+            .flex_1()
+            .min_w(px(0.))
+            .min_h(px(0.))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .child(people);
+        let people_col: AnyElement = match layout {
+            Some(layout) => super::theme_panel("panel-frame-friends-list", layout, people_col)
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .h_full()
+                .flex()
+                .flex_col()
+                .when(!super::has_theme_panel_labels(), |p| p.overflow_hidden())
+                .into_any_element(),
+            None => people_col.into_any_element(),
+        };
+        let active_col = wide.then(|| {
+            let col = self.active_now_column(cx);
+            match layout {
+                Some(layout) => {
+                    super::theme_panel("panel-frame-friends-activity", layout, col)
+                        .flex_grow_0()
+                        .flex_shrink_1()
+                        .flex_basis(gpui::relative(0.3))
+                        .min_w(px(360.))
+                        .max_w(px(420.))
+                        .h_full()
+                        .ml(px(layout.gap))
+                        .flex()
+                        .flex_col()
+                        .when(!super::has_theme_panel_labels(), |p| p.overflow_hidden())
+                        .into_any_element()
+                }
+                None => col,
+            }
+        });
         div()
             .flex()
             .flex_col()
@@ -1598,7 +1711,7 @@ impl Root {
             .child(super::settings::client_theme::frame_border_row(
                 super::settings::client_theme::BorderOver::Chat,
             ))
-            .child(self.friends_header(cx))
+            .child(header)
             .child(
                 div()
                     .flex()
@@ -1606,20 +1719,13 @@ impl Root {
                     .w_full()
                     .min_w(px(0.))
                     .min_h(px(0.))
-                    .bg(color("--background-base-lower"))
+                    .when(layout.is_none(), |row| {
+                        row.bg(color("--background-base-lower"))
+                    })
                     // `peopleColumn_zrUwGA` is `flex: 1 1 auto`, `nowPlayingColumn_zrUwGA` `flex: 0 1 30%` between 360 and
                     // 420 wide and `display: none` at a window of 1200 or less (599618's stylesheet).
-                    .child(
-                        div()
-                            .parity("people-column")
-                            .flex_1()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .flex()
-                            .flex_col()
-                            .child(people),
-                    )
-                    .when(wide, |row| row.child(self.active_now_column(cx))),
+                    .child(people_col)
+                    .children(active_col),
             )
             .into_any_element()
     }
@@ -1772,7 +1878,7 @@ pub(super) fn unread_pill(dimmed: bool, height: f32) -> AnyElement {
         .top(px((height - 8.) / 2.))
         .w(px(4.))
         .h(px(8.))
-        .rounded_r(px(4.))
+        .rounded_r(px(super::theme_radii().xs_or(4.)))
         .bg(color("--interactive-text-active"))
         .when(dimmed, |pill| pill.opacity(0.3))
         .into_any_element()

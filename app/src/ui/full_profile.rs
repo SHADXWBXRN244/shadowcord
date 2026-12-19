@@ -1005,7 +1005,7 @@ impl Root {
         div()
             .id("full-profile-avatar-button")
             .cursor_pointer()
-            .rounded_full()
+            .rounded(px(super::theme_radii().avatar_or(60.)))
             .child(avatar)
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
@@ -1085,7 +1085,7 @@ impl Root {
                         || {
                             div()
                                 .size(px(36.))
-                                .rounded_full()
+                                .rounded(px(super::theme_radii().avatar_or(18.)))
                                 .bg(color("--background-mod-subtle"))
                                 .flex()
                                 .items_center()
@@ -1099,13 +1099,18 @@ impl Root {
                                 ))
                                 .into_any_element()
                         },
-                        |image| img(image).size(px(36.)).rounded_full().into_any_element(),
+                        |image| {
+                            img(image)
+                                .size(px(36.))
+                                .rounded(px(super::theme_radii().avatar_or(18.)))
+                                .into_any_element()
+                        },
                     );
                 div()
                     .id(SharedString::from(format!("mutual-group-dm-{channel_id}")))
                     .px(px(8.))
                     .py(px(6.))
-                    .rounded(px(8.))
+                    .rounded(px(super::theme_radii().sm_or(8.)))
                     .cursor_pointer()
                     .hover(move |s| s.bg(row_hover))
                     .flex()
@@ -1657,12 +1662,16 @@ impl Root {
                     "full-profile-guild-icon-{user}-{guild_id}"
                 )))
                 .size(px(16.))
-                .rounded(px(4.))
+                .rounded(px(super::theme_radii().xs_or(4.)))
                 .overflow_hidden()
                 .flex()
                 .items_center()
                 .justify_center()
-                .children(guild_image.map(|image| img(image).size_full().rounded(px(4.))))
+                .children(guild_image.map(|image| {
+                    img(image)
+                        .size_full()
+                        .rounded(px(super::theme_radii().xs_or(4.)))
+                }))
                 .when(!guild_has_icon, |d| {
                     d.text_size(px(8.)).text_color(strong).child(guild_acronym)
                 }),
@@ -1681,7 +1690,12 @@ impl Root {
                     .child(clyde)
                     .child(text(account_date)),
             )
-            .child(div().size(px(4.)).rounded_full().bg(subtle))
+            .child(
+                div()
+                    .size(px(4.))
+                    .rounded(px(super::theme_radii().round_or(2.)))
+                    .bg(subtle),
+            )
             .child(
                 div()
                     .flex()
@@ -1849,12 +1863,13 @@ impl Root {
         let max_width = opts.max_width.clamp(42., 181.);
         // `.inner_rmCN9_` has 12px horizontal padding + 1px border on each side (`181 - 26 = 155px`).
         let content_max_w = (max_width - 26.).max(16.);
+        let radii = super::theme_radii();
         let small_dot = div()
             .absolute()
             .left(px(-3.))
             .top(px(-15.))
             .size(px(10.))
-            .rounded_full()
+            .rounded(px(radii.round_or(5.)))
             .bg(bubble_bg)
             .when(editable, |d| {
                 d.group_hover(group, move |s| s.bg(bubble_hover_bg))
@@ -1866,7 +1881,7 @@ impl Root {
             .left(px(10.))
             .top(px(-8.))
             .size(px(20.))
-            .rounded_full()
+            .rounded(px(radii.round_or(10.)))
             .bg(bubble_bg)
             .when(editable, |d| {
                 d.group_hover(group, move |s| s.bg(bubble_hover_bg))
@@ -1888,7 +1903,7 @@ impl Root {
                     .relative()
                     .min_w(px(42.))
                     .max_w(px(max_width))
-                    .rounded(px(16.))
+                    .rounded(px(radii.lg_or(16.)))
                     .bg(bubble_bg)
                     .when(editable, |d| {
                         d.group_hover(group, move |s| s.bg(bubble_hover_bg))
@@ -1953,7 +1968,7 @@ impl Root {
                     .relative()
                     .min_w(px(42.))
                     .max_w(px(max_width))
-                    .rounded(px(16.))
+                    .rounded(px(radii.lg_or(16.)))
                     .bg(bubble_bg)
                     .when(editable, |d| {
                         d.group_hover(group, move |s| s.bg(bubble_hover_bg))
@@ -2093,7 +2108,7 @@ impl Root {
                     )))
                     .size(px(24.))
                     .flex_none()
-                    .rounded(px(8.))
+                    .rounded(px(super::theme_radii().sm_or(8.)))
                     .border_1()
                     .border_color(border)
                     .bg(color("--white"))
@@ -2175,7 +2190,7 @@ impl Root {
                         match item {
                             ConnectionMeta::Text(text) => base.child(text),
                             ConnectionMeta::Tag { label, paypal } => base
-                                .rounded(px(12.))
+                                .rounded(px(super::theme_radii().md_or(12.)))
                                 .px(px(8.))
                                 .py(px(1.))
                                 .map(|this| {
@@ -2419,13 +2434,13 @@ impl Root {
                                     div()
                                         .size(px(48.))
                                         .flex_none()
-                                        .rounded(px(8.))
+                                        .rounded(px(super::theme_radii().sm_or(8.)))
                                         .overflow_hidden()
                                         .bg(tile_bg)
                                         .children(picture.map(|picture| {
                                             img(picture)
                                                 .size(px(48.))
-                                                .rounded(px(8.))
+                                                .rounded(px(super::theme_radii().sm_or(8.)))
                                                 .object_fit(gpui::ObjectFit::Cover)
                                         })),
                                 )
@@ -2465,7 +2480,7 @@ impl Root {
                                     Some(
                                         div()
                                             .p(px(10.))
-                                            .rounded(px(8.))
+                                            .rounded(px(super::theme_radii().sm_or(8.)))
                                             .bg(tile_bg)
                                             .flex()
                                             .flex_col()
@@ -2500,7 +2515,7 @@ impl Root {
                                         .children(fields.iter().map(|field| {
                                             div()
                                                 .p(px(10.))
-                                                .rounded(px(8.))
+                                                .rounded(px(super::theme_radii().sm_or(8.)))
                                                 .bg(tile_bg)
                                                 .flex()
                                                 .flex_col()
@@ -2542,7 +2557,7 @@ impl Root {
                     }
                     WidgetData::ClipsGallery { clips } => div()
                         .p(px(10.))
-                        .rounded(px(8.))
+                        .rounded(px(super::theme_radii().sm_or(8.)))
                         .bg(tile_bg)
                         .text_size(px(14.))
                         .line_height(px(18.))
@@ -2632,7 +2647,7 @@ impl Root {
                             .id("full-profile-board-browse-widgets")
                             .h(px(32.))
                             .px(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(super::theme_radii().sm_or(8.)))
                             .border_1()
                             .border_color(secondary_border)
                             .bg(secondary_bg)
@@ -2760,7 +2775,7 @@ impl Root {
                         .id("full-profile-wishlist-explore-shop")
                         .h(px(32.))
                         .px(px(12.))
-                        .rounded(px(8.))
+                        .rounded(px(super::theme_radii().sm_or(8.)))
                         .border_1()
                         .border_color(border)
                         .bg(primary_bg)
@@ -2811,7 +2826,7 @@ impl Root {
                     div()
                         .id(SharedString::from(format!("full-profile-wl-heart-{sku}")))
                         .size(px(32.))
-                        .rounded(px(8.))
+                        .rounded(px(super::theme_radii().sm_or(8.)))
                         .border_1()
                         .border_color(border)
                         .bg(heart_bg)
@@ -2858,7 +2873,7 @@ impl Root {
                     .right(px(8.))
                     .bottom(px(8.))
                     .h(px(32.))
-                    .rounded(px(8.))
+                    .rounded(px(super::theme_radii().sm_or(8.)))
                     .bg(primary_bg)
                     .hover(move |s| s.bg(primary_hover))
                     .active(move |s| s.bg(primary_active))
@@ -2891,7 +2906,7 @@ impl Root {
                     .group(group_name.clone())
                     .relative()
                     .size(px(133.))
-                    .rounded(px(12.))
+                    .rounded(px(super::theme_radii().md_or(12.)))
                     .border_1()
                     .border_color(border)
                     .overflow_hidden()
@@ -2920,7 +2935,7 @@ impl Root {
                                 .child(
                                     div()
                                         .size(px(38.))
-                                        .rounded_full()
+                                        .rounded(px(super::theme_radii().round_or(19.)))
                                         .bg(hsla(0., 0., 0., 0.56))
                                         .flex()
                                         .items_center()
@@ -2975,7 +2990,7 @@ impl Root {
                     .id("full-profile-wishlist-open-shop")
                     .h(px(32.))
                     .px(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(super::theme_radii().sm_or(8.)))
                     .border_1()
                     .border_color(secondary_border)
                     .bg(secondary_bg)
@@ -3097,7 +3112,7 @@ impl Root {
             .id(id)
             .p(px(4.))
             .my(px(1.))
-            .rounded(px(4.))
+            .rounded(px(super::theme_radii().xs_or(4.)))
             .cursor_pointer()
             .hover(move |style| style.bg(hover_bg))
             .flex()
@@ -3363,6 +3378,8 @@ impl Root {
             color("--background-surface-high")
         };
 
+        let radii = super::theme_radii();
+        let banner_radius = radii.lg_or(16.);
         // `profileHeader_s3DB6Y`: 220px tall (140px banner + 60px avatar overhang + 20px spacer), 8px cutout ring at (24, 72),
         // 120px decorated avatar at (32, 80), and custom status thought bubble at (172, 132).
         let header = div()
@@ -3371,28 +3388,30 @@ impl Root {
             .child(
                 div()
                     .h(px(140.))
-                    .rounded_t(px(16.))
+                    .rounded_t(px(banner_radius))
                     .overflow_hidden()
                     .relative()
                     .bg(self.profile_banner_fill(&user, open_guild))
                     .children(banner_img.clone().map(|image| {
                         img(image)
                             .size_full()
-                            .rounded_t(px(16.))
+                            .rounded_t(px(banner_radius))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
                     .children(self.live_banner_in(id, open_guild, geo.card_width, 140., cx)),
             )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(24.))
-                    .top(px(72.))
-                    .size(px(136.))
-                    .rounded_full()
-                    .bg(card_bg)
-                    .child(div().size_full().rounded_full().bg(palette.overlay)),
-            )
+            .when(!radii.avatar.is_some_and(|r| r <= 0.5), |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(24.))
+                        .top(px(72.))
+                        .size(px(136.))
+                        .rounded_full()
+                        .bg(card_bg)
+                        .child(div().size_full().rounded_full().bg(palette.overlay)),
+                )
+            })
             .child(
                 div()
                     .absolute()
@@ -3466,7 +3485,7 @@ impl Root {
                                 .mx(px(1.))
                                 .flex_none()
                                 .size(px(4.))
-                                .rounded_full()
+                                .rounded(px(radii.round_or(2.)))
                                 .bg(default),
                         )
                         .child(self.with_tip(
@@ -3508,7 +3527,7 @@ impl Root {
                 .id(key)
                 .relative()
                 .size(px(32.))
-                .rounded(px(8.))
+                .rounded(px(radii.sm_or(8.)))
                 .border_1()
                 .border_color(secondary_border)
                 .bg(secondary_bg)
@@ -3532,7 +3551,7 @@ impl Root {
                     .id("full-profile-add-friend")
                     .h(px(32.))
                     .px(px(11.))
-                    .rounded(px(8.))
+                    .rounded(px(radii.sm_or(8.)))
                     .border_1()
                     .border_color(border_muted)
                     .bg(primary_bg)
@@ -3604,7 +3623,7 @@ impl Root {
                         .id("full-profile-message-primary")
                         .h(px(32.))
                         .px(px(11.))
-                        .rounded(px(8.))
+                        .rounded(px(radii.sm_or(8.)))
                         .border_1()
                         .border_color(border_muted)
                         .bg(primary_bg)
@@ -3648,7 +3667,7 @@ impl Root {
                                 .id("full-profile-edit")
                                 .h(px(32.))
                                 .px(px(11.))
-                                .rounded(px(8.))
+                                .rounded(px(radii.sm_or(8.)))
                                 .border_1()
                                 .border_color(border_muted)
                                 .bg(primary_bg)
@@ -3738,7 +3757,7 @@ impl Root {
             .mt(px(-4.))
             .px(px(7.))
             .py(px(1.))
-            .rounded(px(8.))
+            .rounded(px(radii.sm_or(8.)))
             .hover(move |style| style.bg(note_hover))
             .child(open.note.clone());
         // `<ProfileEffects>` is the last child of `main.profile` (module 927071, `u8`): the identity column.
@@ -3761,7 +3780,7 @@ impl Root {
             .w(px(geo.card_width))
             .flex_1()
             .min_h(px(0.))
-            .rounded_t(px(16.))
+            .rounded_t(px(banner_radius))
             .overflow_hidden()
             // `profile_s3DB6Y` has no border, only its shadow (design/dom/profile/full-loreanxavier: the avatar at
             // 240,160 is the card's 208,80 plus 32 and 80).
@@ -4030,7 +4049,11 @@ impl Root {
                     let leading = div()
                         .relative()
                         .size(px(40.))
-                        .children(picture.map(|picture| img(picture).size(px(40.)).rounded_full()))
+                        .children(picture.map(|picture| {
+                            img(picture)
+                                .size(px(40.))
+                                .rounded(px(radii.avatar_or(20.)))
+                        }))
                         .child(super::status_dot_40_mobile(&status, mobile, dot_cutout))
                         .into_any_element();
                     let friend_id = friend.id;
@@ -4094,7 +4117,7 @@ impl Root {
                     let leading = div()
                         .size(px(40.))
                         .flex_none()
-                        .rounded(px(12.))
+                        .rounded(px(radii.md_or(12.)))
                         .overflow_hidden()
                         .bg(tile_bg)
                         .flex()
@@ -4103,7 +4126,7 @@ impl Root {
                         .text_size(px(14.))
                         .text_color(default)
                         .when_some(picture, |this, picture| {
-                            this.child(img(picture).size(px(40.)).rounded(px(12.)))
+                            this.child(img(picture).size(px(40.)).rounded(px(radii.md_or(12.))))
                         })
                         .when(known.icon.is_none(), |this| this.child(known.acronym()))
                         .into_any_element();
@@ -4168,7 +4191,12 @@ impl Root {
         let modal_bg = palette
             .theme
             .map_or_else(|| color("--background-base-lower"), |t| t.modal_background);
-        let inner_radius = (geo.radius - 1.).max(0.);
+        let modal_radius = if geo.radius > 0. {
+            radii.lg_or(geo.radius)
+        } else {
+            0.
+        };
+        let inner_radius = (modal_radius - 1.).max(0.);
         let top_banner_backdrop = banner_img.map(|image| {
             modal_banner_backdrop(
                 image,
@@ -4215,7 +4243,7 @@ impl Root {
             .relative()
             .w(px(geo.width))
             .h(px(geo.height))
-            .rounded(px(geo.radius))
+            .rounded(px(modal_radius))
             // Nothing reaches the rounded corners but layers rounded themselves; a frame's crest must not be cut.
             .when(!framed, |modal| modal.overflow_hidden())
             // `f4f30bf79660bbe0.css` (`outer_ZhNJfE`): `border-inline: 1px solid var(--border-normal)` from 929px wide,
@@ -4295,7 +4323,7 @@ impl Root {
                     .top(px(geo.close_top - geo.sys_pad + top_band))
                     .right(px(8.))
                     .size(px(32.))
-                    .rounded(px(8.))
+                    .rounded(px(radii.sm_or(8.)))
                     .border_1()
                     .border_color(secondary_border)
                     .bg(secondary_bg)

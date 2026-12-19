@@ -33,6 +33,34 @@ pub(crate) enum Panel {
     Messages,
     /// `.container_86es0b`: the member list.
     Members,
+    /// `.channelTextArea_z_gUBg`: the message composer.
+    Composer,
+    /// `.container_zrUwGA > .container_ybUK7Z`: the Friends page header (module 415017).
+    FriendsHeader,
+    /// `.peopleColumn_zrUwGA`: the Friends page list column (module 415017).
+    FriendsList,
+    /// `.nowPlayingColumn_zrUwGA`: the Friends page Active Now column (module 415017).
+    FriendsActivity,
+    /// `.sidebar_cR4ic2`: the User Settings sidebar (module 639876).
+    SettingsSidebar,
+    /// `.fixedContent_cR4ic2 .wrapper_UcGqzv`: the User Settings search input (module 639876).
+    SettingsSearch,
+    /// `.item_xyJHva`: User Settings sidebar navigation item (module 686380).
+    SettingsItem,
+    /// `.item_xyJHva.active_xyJHva`: selected User Settings sidebar navigation item (module 686380).
+    SettingsItemActive,
+    /// `.interactive_zln_tS`: DM / Home sidebar list item (module 763097).
+    DmItem,
+    /// `.interactive_zln_tS.interactiveSelected_zln_tS`: selected DM / Home sidebar list item (module 763097).
+    DmItemSelected,
+    /// `.scroller_5dqHTG`: the server list inner scroller.
+    GuildScroller,
+    /// `.svg_hqZPsU > mask`: the server icon rounded mask.
+    GuildIconMask,
+    /// `.wrapper_XpIUHy` / `.avatar_2i8Bfm` / `.replyAvatar_2i8Bfm`: user avatar boxes.
+    Avatar,
+    /// `.svg_XpIUHy > rect` / `circle` / `g`: Discord's native round status indicator inside the avatar SVG.
+    AvatarStatusHide,
     /// The two colored message markers in stylesheet 524434.
     MentionEdge,
     ReplyEdge,
@@ -81,7 +109,17 @@ pub(crate) fn panel_of_class(class: &str) -> Option<Panel> {
         "subtitleContainer_z_gUBg" => Panel::ChatHeader,
         "chatContent_z_gUBg" => Panel::ChatContent,
         "messagesWrapper_8AE1Qq" => Panel::Messages,
-        "container_86es0b" => Panel::Members,
+        "container_86es0b" | "membersWrap_86es0b" => Panel::Members,
+        "channelTextArea_z_gUBg" => Panel::Composer,
+        "peopleColumn_zrUwGA" => Panel::FriendsList,
+        "nowPlayingColumn_zrUwGA" => Panel::FriendsActivity,
+        "sidebar_cR4ic2" => Panel::SettingsSidebar,
+        "item_xyJHva" => Panel::SettingsItem,
+        "item_xyJHva.active_xyJHva" => Panel::SettingsItemActive,
+        "interactive_zln_tS" => Panel::DmItem,
+        "interactive_zln_tS.interactiveSelected_zln_tS" => Panel::DmItemSelected,
+        "scroller_5dqHTG" => Panel::GuildScroller,
+        "wrapper_XpIUHy" | "avatar_2i8Bfm" | "replyAvatar_2i8Bfm" => Panel::Avatar,
         "mentioned_SY_P2T:before" | "mentioned_SY_P2T::before" => Panel::MentionEdge,
         "replying_SY_P2T:before" | "replying_SY_P2T::before" => Panel::ReplyEdge,
         _ => return None,
@@ -98,15 +136,236 @@ pub(crate) const PANEL_PROPS: &[&str] = &[
     "margin-inline-start",
     "margin-inline-end",
     "padding",
+    "padding-top",
     "padding-right",
     "padding-bottom",
+    "padding-left",
     "border",
     "border-width",
     "border-color",
     "border-radius",
+    "color",
     "background-color",
     "fill",
     "background",
+    "display",
+    "mask",
+    "-webkit-mask",
+];
+
+/// Overridden corner radii from CSS `--radius-*` tokens, universal `border-radius`,
+/// and avatar/server-icon mask rules. `None` keeps Discord's default corner radius.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ThemeRadii {
+    pub xs: Option<f32>,
+    pub sm: Option<f32>,
+    pub md: Option<f32>,
+    pub lg: Option<f32>,
+    pub xl: Option<f32>,
+    pub xxl: Option<f32>,
+    pub round: Option<f32>,
+    /// Explicit corner radius for user avatars (e.g. `0.0` when `.avatar_*` / `.wrapper_*` is unrounded).
+    pub avatar: Option<f32>,
+    /// Explicit corner radius for server rail icons (e.g. `0.0` when `.svg_hqZPsU > mask { display: none }`).
+    pub rail_icon: Option<f32>,
+    /// Whether avatar status indicators should render as small squares instead of round masks.
+    pub square_status: bool,
+}
+
+impl ThemeRadii {
+    pub fn is_active(self) -> bool {
+        self.xs.is_some()
+            || self.sm.is_some()
+            || self.md.is_some()
+            || self.lg.is_some()
+            || self.xl.is_some()
+            || self.xxl.is_some()
+            || self.round.is_some()
+            || self.avatar.is_some()
+            || self.rail_icon.is_some()
+            || self.square_status
+    }
+
+    pub fn xs_or(self, default: f32) -> f32 {
+        self.xs.unwrap_or(default)
+    }
+
+    pub fn sm_or(self, default: f32) -> f32 {
+        self.sm.unwrap_or(default)
+    }
+
+    pub fn md_or(self, default: f32) -> f32 {
+        self.md.unwrap_or(default)
+    }
+
+    pub fn lg_or(self, default: f32) -> f32 {
+        self.lg.unwrap_or(default)
+    }
+
+    pub fn round_or(self, default: f32) -> f32 {
+        self.round.unwrap_or(default)
+    }
+
+    pub fn avatar_or(self, default: f32) -> f32 {
+        self.avatar.unwrap_or(default)
+    }
+
+    pub fn rail_icon_or(self, default: f32) -> f32 {
+        self.rail_icon.or(self.md).unwrap_or(default)
+    }
+}
+
+/// Which main-window panel carries a CSS `::before`/`::after` border label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PanelLabelSlot {
+    Guilds,
+    SidebarList,
+    Panels,
+    ChatHeader,
+    Messages,
+    Composer,
+    Members,
+    FriendsHeader,
+    FriendsList,
+    FriendsActivity,
+}
+
+impl PanelLabelSlot {
+    pub(crate) fn from_panel(panel: Panel) -> Option<Self> {
+        Some(match panel {
+            Panel::Guilds => Self::Guilds,
+            Panel::SidebarList => Self::SidebarList,
+            Panel::Panels => Self::Panels,
+            Panel::ChatHeader => Self::ChatHeader,
+            Panel::Messages | Panel::ChatContent => Self::Messages,
+            Panel::Composer => Self::Composer,
+            Panel::Members => Self::Members,
+            Panel::FriendsHeader => Self::FriendsHeader,
+            Panel::FriendsList => Self::FriendsList,
+            Panel::FriendsActivity => Self::FriendsActivity,
+            _ => return None,
+        })
+    }
+}
+
+/// A small text label drawn on a panel's border from CSS `::before` / `::after { content: "..." }`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelLabel {
+    pub text: String,
+    pub color: Option<u32>,
+    pub hover_color: Option<u32>,
+    pub background: Option<u32>,
+    pub font_size: f32,
+    pub font_weight: Option<u16>,
+    pub top: f32,
+    pub left: Option<f32>,
+    pub right: Option<f32>,
+    pub padding_x: f32,
+}
+
+/// Border labels extracted for the main window's panels.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PanelLabels {
+    pub guilds: Option<PanelLabel>,
+    pub sidebar_list: Option<PanelLabel>,
+    pub panels: Option<PanelLabel>,
+    pub chat_header: Option<PanelLabel>,
+    pub messages: Option<PanelLabel>,
+    pub composer: Option<PanelLabel>,
+    pub members: Option<PanelLabel>,
+    pub friends_header: Option<PanelLabel>,
+    pub friends_list: Option<PanelLabel>,
+    pub friends_activity: Option<PanelLabel>,
+}
+
+impl PanelLabels {
+    pub fn is_empty(&self) -> bool {
+        self.guilds.is_none()
+            && self.sidebar_list.is_none()
+            && self.panels.is_none()
+            && self.chat_header.is_none()
+            && self.messages.is_none()
+            && self.composer.is_none()
+            && self.members.is_none()
+            && self.friends_header.is_none()
+            && self.friends_list.is_none()
+            && self.friends_activity.is_none()
+    }
+
+    pub fn get(&self, slot: PanelLabelSlot) -> Option<&PanelLabel> {
+        match slot {
+            PanelLabelSlot::Guilds => self.guilds.as_ref(),
+            PanelLabelSlot::SidebarList => self.sidebar_list.as_ref(),
+            PanelLabelSlot::Panels => self.panels.as_ref(),
+            PanelLabelSlot::ChatHeader => self.chat_header.as_ref(),
+            PanelLabelSlot::Messages => self.messages.as_ref(),
+            PanelLabelSlot::Composer => self.composer.as_ref(),
+            PanelLabelSlot::Members => self.members.as_ref(),
+            PanelLabelSlot::FriendsHeader => self.friends_header.as_ref(),
+            PanelLabelSlot::FriendsList => self.friends_list.as_ref(),
+            PanelLabelSlot::FriendsActivity => self.friends_activity.as_ref(),
+        }
+    }
+
+    pub(crate) fn set(&mut self, slot: PanelLabelSlot, label: PanelLabel) {
+        match slot {
+            PanelLabelSlot::Guilds => self.guilds = Some(label),
+            PanelLabelSlot::SidebarList => self.sidebar_list = Some(label),
+            PanelLabelSlot::Panels => self.panels = Some(label),
+            PanelLabelSlot::ChatHeader => self.chat_header = Some(label),
+            PanelLabelSlot::Messages => self.messages = Some(label),
+            PanelLabelSlot::Composer => self.composer = Some(label),
+            PanelLabelSlot::Members => self.members = Some(label),
+            PanelLabelSlot::FriendsHeader => self.friends_header = Some(label),
+            PanelLabelSlot::FriendsList => self.friends_list = Some(label),
+            PanelLabelSlot::FriendsActivity => self.friends_activity = Some(label),
+        }
+    }
+}
+
+/// Component-level surface and text colour overrides extracted from class rules
+/// (e.g. `.sidebar_cR4ic2`, `.fixedContent_cR4ic2 .wrapper_UcGqzv`, `.item_xyJHva`, `.interactive_zln_tS`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThemeSurfaces {
+    pub settings_sidebar_bg: Option<u32>,
+    pub settings_search_bg: Option<u32>,
+    pub settings_item_color: Option<u32>,
+    pub settings_item_active_color: Option<u32>,
+    pub dm_item_color: Option<u32>,
+    pub dm_item_selected_color: Option<u32>,
+}
+
+pub(crate) fn derive_surfaces(props: &HashMap<(Panel, String), String>) -> ThemeSurfaces {
+    let color = |panel: Panel, prop: &str| {
+        props
+            .get(&(panel, prop.to_owned()))
+            .and_then(|v| parse_color(v))
+    };
+    ThemeSurfaces {
+        settings_sidebar_bg: color(Panel::SettingsSidebar, "background-color"),
+        settings_search_bg: color(Panel::SettingsSearch, "background-color"),
+        settings_item_color: color(Panel::SettingsItem, "color"),
+        settings_item_active_color: color(Panel::SettingsItemActive, "color"),
+        dm_item_color: color(Panel::DmItem, "color"),
+        dm_item_selected_color: color(Panel::DmItemSelected, "color"),
+    }
+}
+
+/// Properties read from panel `::before`/`::after` rules for border labels.
+pub(crate) const LABEL_PROPS: &[&str] = &[
+    "content",
+    "color",
+    "background-color",
+    "background",
+    "font-size",
+    "font-weight",
+    "top",
+    "left",
+    "right",
+    "padding",
+    "padding-left",
+    "padding-right",
+    "display",
 ];
 
 /// Splits a box shorthand (`margin`, `padding`) into its four longhands; longhands pass through, the logical
@@ -231,6 +490,11 @@ pub struct ThemeShell {
     pub plugin_switch: Option<PluginSwitch>,
     pub popups: Option<PopupSurfaces>,
     pub embed_radius: Option<f32>,
+    /// Server list column width (`--custom-guild-list-width`), when explicitly set by the theme.
+    pub rail_width: Option<f32>,
+    /// Server list inner scroller top/bottom padding (`.scroller_5dqHTG`).
+    pub rail_padding_top: Option<f32>,
+    pub rail_padding_bottom: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -316,6 +580,9 @@ impl ThemeShell {
                 ..PopupSurfaces::default()
             }),
             embed_radius: None,
+            rail_width: length("--custom-guild-list-width", 48., 96.),
+            rail_padding_top: None,
+            rail_padding_bottom: None,
         }
     }
 }
@@ -355,6 +622,7 @@ pub(crate) fn eval_length(value: &str) -> Option<f32> {
 pub(crate) fn derive_layout(
     props: &HashMap<(Panel, String), String>,
     shell: ThemeShell,
+    universal_radius_important: Option<f32>,
 ) -> Option<ThemeLayout> {
     let get = |panel: Panel, prop: &str| props.get(&(panel, prop.to_owned())).map(String::as_str);
     let len = |panel: Panel, prop: &str| get(panel, prop).and_then(eval_length);
@@ -381,12 +649,13 @@ pub(crate) fn derive_layout(
         Panel::Guilds,
         Panel::Members,
     ];
-    let radius = bordered
-        .iter()
-        .find_map(|p| {
-            get(*p, "border-radius")
-                .and_then(|v| split_top_level(v.trim(), ' ').first().copied())
-                .and_then(eval_length)
+    let radius = universal_radius_important
+        .or_else(|| {
+            bordered.iter().find_map(|p| {
+                get(*p, "border-radius")
+                    .and_then(|v| split_top_level(v.trim(), ' ').first().copied())
+                    .and_then(eval_length)
+            })
         })
         .unwrap_or(0.)
         .max(0.);
@@ -460,12 +729,143 @@ pub(crate) fn derive_layout(
             list_hover,
             plugin_switch,
             popups,
-            embed_radius: len(Panel::Embed, "border-radius").map(|n| n.clamp(0., 32.)),
+            embed_radius: universal_radius_important
+                .or_else(|| len(Panel::Embed, "border-radius"))
+                .map(|n| n.clamp(0., 32.)),
             mention_edge: get(Panel::MentionEdge, "background-color").and_then(parse_color),
             reply_edge: get(Panel::ReplyEdge, "background-color").and_then(parse_color),
+            rail_padding_top: len(Panel::GuildScroller, "padding-top").map(|n| n.clamp(0., 32.)),
+            rail_padding_bottom: len(Panel::GuildScroller, "padding-bottom")
+                .map(|n| n.clamp(0., 32.)),
             ..shell
         },
     })
+}
+
+/// Derives corner-radius overrides from `--radius-*` variables, universal `border-radius`,
+/// and panel mask/border-radius rules.
+pub(crate) fn derive_radii(
+    vars: &HashMap<String, String>,
+    props: &HashMap<(Panel, String), String>,
+    universal_radius: Option<(f32, bool, bool)>,
+) -> ThemeRadii {
+    let var_len = |key: &str| {
+        vars.get(key)
+            .and_then(|v| eval_length(v))
+            .map(|n| n.clamp(0., 9999.))
+    };
+    let prop_val = |panel: Panel, prop: &str| {
+        props
+            .get(&(panel, prop.to_owned()))
+            .map(|s| s.trim())
+    };
+    let prop_len = |panel: Panel, prop: &str| {
+        prop_val(panel, prop)
+            .and_then(|v| split_top_level(v, ' ').first().copied())
+            .and_then(eval_length)
+            .map(|n| n.clamp(0., 9999.))
+    };
+
+    let (univ_val, univ_important, univ_excludes_avatars) = match universal_radius {
+        Some((v, imp, excl)) => (Some(v.clamp(0., 9999.)), imp, excl),
+        None => (None, false, false),
+    };
+    let pick = |token: &str| {
+        let from_var = var_len(token);
+        if univ_important {
+            univ_val.or(from_var)
+        } else {
+            from_var.or(univ_val)
+        }
+    };
+
+    let xs = pick("--radius-xs");
+    let sm = pick("--radius-sm");
+    let md = pick("--radius-md");
+    let lg = pick("--radius-lg");
+    let xl = pick("--radius-xl");
+    let xxl = pick("--radius-xxl");
+    let round = pick("--radius-round");
+
+    let avatar_mask_none = prop_val(Panel::Avatar, "mask")
+        .or_else(|| prop_val(Panel::Avatar, "-webkit-mask"))
+        .is_some_and(|v| v.eq_ignore_ascii_case("none"));
+    let avatar_radius_prop = prop_len(Panel::Avatar, "border-radius");
+    let avatar = avatar_radius_prop
+        .or_else(|| avatar_mask_none.then_some(0.))
+        .or_else(|| (!univ_excludes_avatars).then_some(round).flatten());
+
+    let rail_mask_hidden = prop_val(Panel::GuildIconMask, "display")
+        .is_some_and(|v| v.eq_ignore_ascii_case("none"));
+    let rail_icon = rail_mask_hidden.then_some(0.).or(md);
+
+    let status_hidden = prop_val(Panel::AvatarStatusHide, "display")
+        .is_some_and(|v| v.eq_ignore_ascii_case("none"));
+    let square_status = status_hidden || avatar.is_some_and(|r| r <= 0.5);
+
+    ThemeRadii {
+        xs,
+        sm,
+        md,
+        lg,
+        xl,
+        xxl,
+        round,
+        avatar,
+        rail_icon,
+        square_status,
+    }
+}
+
+/// Parses a CSS `content` value into plain text; `none` / `normal` / `url(...)` / empty yields `None`.
+pub(crate) fn parse_css_content(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("none")
+        || trimmed.eq_ignore_ascii_case("normal")
+        || trimmed.to_ascii_lowercase().starts_with("url(")
+    {
+        return None;
+    }
+    let quote = trimmed.chars().next()?;
+    if quote != '\'' && quote != '"' {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = trimmed[1..].chars();
+    while let Some(ch) = chars.next() {
+        if ch == quote {
+            let trimmed_out = out.trim();
+            return (!trimmed_out.is_empty()).then(|| trimmed_out.to_owned());
+        }
+        if ch == '\\' {
+            if let Some(esc) = chars.next() {
+                out.push(esc);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    None
+}
+
+/// Parses CSS `font-weight` (`100`..`900`, `normal`, `bold`, `lighter`).
+pub(crate) fn parse_font_weight(raw: &str) -> Option<u16> {
+    let first = raw.split_whitespace().next()?;
+    if first.eq_ignore_ascii_case("normal") {
+        Some(400)
+    } else if first.eq_ignore_ascii_case("bold") {
+        Some(700)
+    } else if first.eq_ignore_ascii_case("lighter") {
+        Some(300)
+    } else if let Ok(w) = first.parse::<f32>()
+        && w.is_finite()
+        && (100. ..=900.).contains(&w)
+    {
+        Some((w.round() as u16).clamp(100, 900))
+    } else {
+        None
+    }
 }
 
 /// `border: <width> <style> <color>` in any order: `none` as a style means no border.
@@ -704,21 +1104,26 @@ mod tests {
 
     #[test]
     fn no_gap_means_no_layout() {
-        assert_eq!(derive_layout(&HashMap::new(), ThemeShell::default()), None);
+        assert_eq!(
+            derive_layout(&HashMap::new(), ThemeShell::default(), None),
+            None
+        );
         assert_eq!(
             derive_layout(
                 &props(&[
                     (Panel::Guilds, "margin-right", "0"),
                     (Panel::ChatContent, "border-radius", "8px"),
                 ]),
-                ThemeShell::default()
+                ThemeShell::default(),
+                None
             ),
             None
         );
         assert_eq!(
             derive_layout(
                 &props(&[(Panel::Guilds, "margin-right", "10%")]),
-                ThemeShell::default()
+                ThemeShell::default(),
+                None
             ),
             None
         );
@@ -758,6 +1163,7 @@ mod tests {
                 (Panel::Members, "background-color", "#000000"),
             ]),
             ThemeShell::default(),
+            None,
         )
         .expect("a gap makes a layout");
         assert_eq!(
@@ -779,6 +1185,7 @@ mod tests {
                 (Panel::ChatContent, "border", "none"),
             ]),
             ThemeShell::default(),
+            None,
         )
         .expect("a gap makes a layout");
         assert_eq!(none.gap, 6.);

@@ -153,7 +153,7 @@ impl Root {
                             .mx(px(4.))
                             .size(px(12.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(super::theme_radii().round_or(6.)))
                             .bg(dot_halo)
                             .flex()
                             .items_center()
@@ -166,12 +166,17 @@ impl Root {
                             .mx(px(4.))
                             .size(px(12.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(super::theme_radii().round_or(6.)))
                             .bg(dot_halo)
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(div().size(px(10.)).rounded_full().bg(tint)),
+                            .child(
+                                div()
+                                    .size(px(10.))
+                                    .rounded(px(super::theme_radii().round_or(5.)))
+                                    .bg(tint),
+                            ),
                         // `roleCircle` (`m.R` of 545442): the gradient or solid tint on the 12px circle.
                         (false, Some(colors)) => div().mx(px(4.)).size(px(12.)).flex_none().child(
                             gpui::img(super::role_gradient::circle(&colors, 12, 1.)).size(px(12.)),
@@ -180,7 +185,7 @@ impl Root {
                             .mx(px(4.))
                             .size(px(12.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(super::theme_radii().round_or(6.)))
                             .bg(tint),
                     };
                     let role_icon = self.role_icon_art(guild, id, 12.).or_else(|| {
@@ -220,7 +225,7 @@ impl Root {
                         .pr(px(if removable { 0. } else { 8. }))
                         .border_1()
                         .border_color(border)
-                        .rounded(px(8.))
+                        .rounded(px(super::theme_radii().sm_or(8.)))
                         .flex()
                         .items_center()
                         .when(clickable, |this| {

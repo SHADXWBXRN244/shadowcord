@@ -5,8 +5,9 @@
 //! on a single relaxed `AtomicBool` load (zero per-frame overhead, zero extra RAM).
 
 use dc_themes::{
-    FontFaceSpec, GradientSpec, ResolvedTheme, ThemeBackground, ThemeDiagnostics, ThemeLayout,
-    ThemeMeta, compile_stylesheets, extract_imports, parse_meta,
+    FontFaceSpec, GradientSpec, PanelLabel, PanelLabelSlot, ResolvedTheme, ThemeBackground,
+    ThemeDiagnostics, ThemeLayout, ThemeMeta, ThemeRadii, ThemeSurfaces, compile_stylesheets,
+    extract_imports, parse_meta,
 };
 use dc_tokens::Theme;
 use gpui::{RenderImage, Rgba, rgba};
@@ -25,6 +26,7 @@ const MAX_IMPORTS_TOTAL: usize = 32;
 const MAX_CSS_BYTES: usize = 2 * 1024 * 1024;
 const MAX_FONT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_BG_BYTES: usize = 12 * 1024 * 1024;
+const FONT_FAMILY_WAIT_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub const BETTERDISCORD_STORE_URL: &str = "https://api.betterdiscord.app/v3/store/themes";
 pub const GITHUB_STORE_URL: &str =
@@ -310,6 +312,7 @@ struct ThemeRuntime {
     preview_override: Option<String>,
     in_flight: HashSet<String>,
     failed_urls: HashMap<String, String>,
+    font_wait_started: HashMap<String, Instant>,
     registered_font_paths: HashSet<PathBuf>,
     font_sync_gen: u64,
     backdrop_cache: Vec<BackdropCache>,
@@ -341,6 +344,7 @@ impl Default for ThemeRuntime {
             preview_override: None,
             in_flight: HashSet::new(),
             failed_urls: HashMap::new(),
+            font_wait_started: HashMap::new(),
             registered_font_paths: HashSet::new(),
             font_sync_gen: u64::MAX,
             backdrop_cache: Vec::new(),
@@ -804,6 +808,7 @@ pub fn refresh_remote_cache() {
     }
     rt.failed_urls.clear();
     rt.in_flight.clear();
+    rt.font_wait_started.clear();
     bump_generation_locked(&mut rt);
 }
 
@@ -1210,6 +1215,16 @@ pub fn active_ui_font(base_theme: Theme) -> Option<String> {
     resolved.ui_font.clone()
 }
 
+/// Active base UI font weight override from CSS themes (`body { font-weight }`).
+pub fn active_ui_font_weight(base_theme: Theme) -> Option<u16> {
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut rt = lock_rt();
+    let resolved = ensure_compiled_locked(&mut rt, base_theme);
+    resolved.ui_font_weight
+}
+
 /// Active code/monospace font override from CSS themes (`--font-code`, `--code-font`).
 pub fn active_code_font(base_theme: Theme) -> Option<String> {
     if !ACTIVE.load(Ordering::Relaxed) {
@@ -1218,6 +1233,68 @@ pub fn active_code_font(base_theme: Theme) -> Option<String> {
     let mut rt = lock_rt();
     let resolved = ensure_compiled_locked(&mut rt, base_theme);
     resolved.code_font.clone()
+}
+
+/// Whether the active theme defines at least one usable `@font-face` rule for `family`
+/// (safe `https://` URL that has not failed to fetch or decode).
+pub fn has_font_faces_for(base_theme: Theme, family: &str) -> bool {
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return false;
+    }
+    let mut rt = lock_rt();
+    let resolved = ensure_compiled_locked(&mut rt, base_theme);
+    has_usable_font_face(&resolved.font_faces, family, &rt.failed_urls)
+}
+
+fn has_usable_font_face(
+    faces: &[FontFaceSpec],
+    family: &str,
+    failed_urls: &HashMap<String, String>,
+) -> bool {
+    faces.iter().any(|f| {
+        f.family.eq_ignore_ascii_case(family)
+            && is_safe_https_url(&f.url)
+            && !failed_urls.contains_key(&f.url)
+    })
+}
+
+/// Active corner radius overrides (`--radius-*`, universal `border-radius`, avatar/rail masks).
+pub fn active_radii(base_theme: Theme) -> ThemeRadii {
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return ThemeRadii::default();
+    }
+    let mut rt = lock_rt();
+    ensure_compiled_locked(&mut rt, base_theme).radii
+}
+
+/// Active component-level surface and text colour overrides (settings sidebar/search/nav, DM list items).
+pub fn active_surfaces(base_theme: Theme) -> ThemeSurfaces {
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return ThemeSurfaces::default();
+    }
+    let mut rt = lock_rt();
+    ensure_compiled_locked(&mut rt, base_theme).surfaces
+}
+
+/// Active border label for a main-window panel slot (`::before`/`::after { content }`), if any.
+pub fn active_panel_label(base_theme: Theme, slot: PanelLabelSlot) -> Option<PanelLabel> {
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut rt = lock_rt();
+    let resolved = ensure_compiled_locked(&mut rt, base_theme);
+    resolved.panel_labels.get(slot).cloned()
+}
+
+/// Whether the active theme defines any panel border labels.
+pub fn has_panel_labels(base_theme: Theme) -> bool {
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return false;
+    }
+    let mut rt = lock_rt();
+    !ensure_compiled_locked(&mut rt, base_theme)
+        .panel_labels
+        .is_empty()
 }
 
 /// Active wallpaper/gradient backdrop specification for `theme_backdrop`.
@@ -1296,6 +1373,9 @@ pub fn take_pending_fetches(base_theme: Theme) -> Vec<PendingFetch> {
         .unwrap_or_default();
     let mut to_send = Vec::new();
     for item in pending {
+        if rt.failed_urls.contains_key(&item.url) {
+            continue;
+        }
         let key = item.request_key();
         if rt.in_flight.insert(key) {
             to_send.push(item);
@@ -1304,48 +1384,190 @@ pub fn take_pending_fetches(base_theme: Theme) -> Vec<PendingFetch> {
     to_send
 }
 
-/// Returns any cached `@font-face` files that haven't been registered into GPUI's `text_system` yet.
-pub fn take_unregistered_font_bytes(base_theme: Theme) -> Vec<Vec<u8>> {
+#[derive(Debug, PartialEq, Eq)]
+enum FamilyFontReady {
+    Wait {
+        started: Instant,
+        remaining: Duration,
+    },
+    Ready {
+        faces: Vec<FontFaceSpec>,
+        still_pending: bool,
+    },
+}
+
+/// Decides whether a font family's cached faces can be registered now or should wait briefly so
+/// Basic Latin upright faces register ahead of non-Latin and italic subsets.
+fn select_ready_family_faces(
+    family_faces: &[FontFaceSpec],
+    is_failed: impl Fn(&str) -> bool,
+    is_cached: impl Fn(&str) -> bool,
+    wait_started: Option<Instant>,
+    now: Instant,
+) -> FamilyFontReady {
+    let has_pending = family_faces.iter().any(|face| {
+        is_safe_https_url(&face.url) && !is_failed(&face.url) && !is_cached(&face.url)
+    });
+    if has_pending {
+        let started = wait_started.unwrap_or(now);
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed < FONT_FAMILY_WAIT_TIMEOUT {
+            return FamilyFontReady::Wait {
+                started,
+                remaining: FONT_FAMILY_WAIT_TIMEOUT.saturating_sub(elapsed),
+            };
+        }
+    }
+    let mut ready: Vec<FontFaceSpec> = family_faces
+        .iter()
+        .filter(|face| is_safe_https_url(&face.url) && is_cached(&face.url))
+        .cloned()
+        .collect();
+    // Register Basic Latin ahead of non-Latin subsets, upright ahead of italic, closest to 400 first.
+    ready.sort_by_key(|f| {
+        (
+            !f.covers_basic_latin,
+            f.italic,
+            f.weight.abs_diff(400),
+            f.weight,
+        )
+    });
+    FamilyFontReady::Ready {
+        faces: ready,
+        still_pending: has_pending,
+    }
+}
+
+/// Returns any cached `@font-face` files that haven't been registered into GPUI's `text_system` yet,
+/// plus the shortest remaining wait duration if any family is still waiting within the bounded window.
+/// Waits up to `FONT_FAMILY_WAIT_TIMEOUT` for remaining faces so Basic Latin upright faces register
+/// before non-Latin and italic subsets, then registers whatever has arrived in that order.
+pub fn take_unregistered_font_bytes(base_theme: Theme) -> (Vec<Vec<u8>>, Option<Duration>) {
     if !ACTIVE.load(Ordering::Relaxed) {
-        return Vec::new();
+        return (Vec::new(), None);
     }
     let current_gen = GENERATION.load(Ordering::Relaxed);
     let mut rt = lock_rt();
     if rt.font_sync_gen == current_gen {
-        return Vec::new();
+        return (Vec::new(), None);
     }
     let resolved = ensure_compiled_locked(&mut rt, base_theme);
     let faces: Vec<FontFaceSpec> = resolved.font_faces.clone();
-    if faces.is_empty() {
-        rt.font_sync_gen = current_gen;
-        return Vec::new();
-    }
-    let mut all_checked = true;
-    let mut out = Vec::new();
+    let mut by_family: HashMap<String, Vec<FontFaceSpec>> = HashMap::new();
     for face in faces {
-        let Some(path) = cached_font_path(&face.url) else {
-            continue;
+        by_family
+            .entry(face.family.to_ascii_lowercase())
+            .or_default()
+            .push(face);
+    }
+    rt.font_wait_started
+        .retain(|family, _| by_family.contains_key(family));
+
+    let now = Instant::now();
+    let mut out = Vec::new();
+    let mut next_wait: Option<Duration> = None;
+    for (family_key, family_faces) in by_family {
+        let wait_started = rt.font_wait_started.get(&family_key).copied();
+        let decision = select_ready_family_faces(
+            &family_faces,
+            |url| rt.failed_urls.contains_key(url),
+            |url| cached_font_path(url).is_some_and(|p| p.is_file()),
+            wait_started,
+            now,
+        );
+        let ready_faces = match decision {
+            FamilyFontReady::Wait { started, remaining } => {
+                rt.font_wait_started.entry(family_key).or_insert(started);
+                next_wait = Some(next_wait.map_or(remaining, |cur| cur.min(remaining)));
+                continue;
+            }
+            FamilyFontReady::Ready {
+                faces,
+                still_pending,
+            } => {
+                if !still_pending {
+                    rt.font_wait_started.remove(&family_key);
+                }
+                faces
+            }
         };
-        if rt.registered_font_paths.contains(&path) {
-            continue;
-        }
-        if !path.is_file() {
-            all_checked = false;
-            continue;
-        }
-        if let Ok(bytes) = std::fs::read(&path)
-            && !bytes.is_empty()
-        {
-            rt.registered_font_paths.insert(path);
-            out.push(bytes);
-        } else {
-            all_checked = false;
+        for face in ready_faces {
+            let Some(path) = cached_font_path(&face.url) else {
+                continue;
+            };
+            if !path.is_file() || rt.registered_font_paths.contains(&path) {
+                continue;
+            }
+            if let Ok(raw) = std::fs::read(&path) {
+                if let Some(bytes) = decode_font_bytes(&raw) {
+                    if bytes.as_slice() != raw.as_slice() {
+                        let _ = write_atomic(&path, &bytes);
+                    }
+                    rt.registered_font_paths.insert(path);
+                    out.push(bytes);
+                } else {
+                    rt.failed_urls
+                        .insert(face.url.clone(), "Cached font decode failed".to_owned());
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
         }
     }
-    if all_checked {
-        rt.font_sync_gen = current_gen;
+    if !out.is_empty() {
+        GENERATION.fetch_add(1, Ordering::Relaxed);
     }
-    out
+    (out, next_wait)
+}
+
+/// Decodes WOFF2 (`wOF2`) and WOFF1 (`wOFF`) font containers to raw SFNT (TTF/OTF) bytes and
+/// validates the SFNT/TTC header so unsupported containers or error pages never reach the text system.
+pub(crate) fn decode_font_bytes(data: &[u8]) -> Option<Vec<u8>> {
+    let decoded = if data.starts_with(b"wOF2") {
+        wuff::decompress_woff2(data).ok()?
+    } else if data.starts_with(b"wOFF") {
+        if !woff1_decoded_size_ok(data) {
+            return None;
+        }
+        wuff::decompress_woff1(data).ok()?
+    } else {
+        data.to_vec()
+    };
+    is_sfnt_font(&decoded).then_some(decoded)
+}
+
+/// The most a WOFF1 file may decode to.
+const MAX_DECODED_FONT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Whether the table directory of a WOFF1 file promises no more than [`MAX_DECODED_FONT_BYTES`], so a small file
+/// cannot ask for gigabytes.
+fn woff1_decoded_size_ok(data: &[u8]) -> bool {
+    let Some(count) = data.get(12..14) else {
+        return false;
+    };
+    let tables = usize::from(u16::from_be_bytes([count[0], count[1]]));
+    let Some(directory) = data.get(44..44 + tables * 20) else {
+        return false;
+    };
+    let mut total = 12 + 16 * tables as u64;
+    for entry in directory.as_chunks::<20>().0 {
+        let compressed = u32::from_be_bytes([entry[8], entry[9], entry[10], entry[11]]);
+        let original = u32::from_be_bytes([entry[12], entry[13], entry[14], entry[15]]);
+        total += (u64::from(compressed.max(original)) + 3) & !3;
+        if total > MAX_DECODED_FONT_BYTES {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_sfnt_font(bytes: &[u8]) -> bool {
+    if bytes.len() < 12 {
+        return false;
+    }
+    matches!(
+        &bytes[..4],
+        [0x00, 0x01, 0x00, 0x00] | b"OTTO" | b"true" | b"typ1" | b"ttcf"
+    )
 }
 
 /// Handles a completed `Request::PluginFetchBytes` response for `theme:css:`, `theme:font:`, or `theme:bg:`.
@@ -1393,14 +1615,7 @@ pub fn handle_fetched_bytes(key: &str, bytes: Option<&[u8]>, err: Option<&str>) 
             if data.len() <= MAX_FONT_BYTES
                 && let Some(path) = cached_font_path(url)
             {
-                // Decompress WOFF2 (`wOF2` magic) to TTF/OTF for DirectWrite / GPUI
-                let decoded = if data.starts_with(b"wOF2") {
-                    wuff::decompress_woff2(data).ok()
-                } else {
-                    Some(data.to_vec())
-                };
-                if let Some(font_bytes) = decoded
-                    && !font_bytes.is_empty()
+                if let Some(font_bytes) = decode_font_bytes(data)
                     && write_atomic(&path, &font_bytes).is_ok()
                 {
                     rt.failed_urls.remove(url);
@@ -1409,6 +1624,9 @@ pub fn handle_fetched_bytes(key: &str, bytes: Option<&[u8]>, err: Option<&str>) 
                     rt.failed_urls
                         .insert(url.to_owned(), "Font decode failed".to_owned());
                 }
+            } else {
+                rt.failed_urls
+                    .insert(url.to_owned(), "Font file too large".to_owned());
             }
         }
         FetchKind::Background => {
@@ -2404,6 +2622,9 @@ pub(crate) struct TestQuickCssGuard {
     prev_config: ThemesConfig,
     prev_loaded: bool,
     prev_local: Vec<LocalTheme>,
+    prev_failed: HashMap<String, String>,
+    prev_in_flight: HashSet<String>,
+    prev_font_wait: HashMap<String, Instant>,
 }
 
 #[cfg(test)]
@@ -2419,6 +2640,9 @@ impl TestQuickCssGuard {
         let prev_config = rt.config.clone();
         let prev_loaded = rt.loaded_from_storage;
         let prev_local = std::mem::take(&mut rt.local_themes);
+        let prev_failed = std::mem::take(&mut rt.failed_urls);
+        let prev_in_flight = std::mem::take(&mut rt.in_flight);
+        let prev_font_wait = std::mem::take(&mut rt.font_wait_started);
         rt.loaded_from_storage = true;
         rt.config = ThemesConfig {
             enabled: true,
@@ -2432,6 +2656,9 @@ impl TestQuickCssGuard {
             prev_config,
             prev_loaded,
             prev_local,
+            prev_failed,
+            prev_in_flight,
+            prev_font_wait,
         }
     }
 }
@@ -2443,6 +2670,9 @@ impl Drop for TestQuickCssGuard {
         rt.config = std::mem::take(&mut self.prev_config);
         rt.loaded_from_storage = self.prev_loaded;
         rt.local_themes = std::mem::take(&mut self.prev_local);
+        rt.failed_urls = std::mem::take(&mut self.prev_failed);
+        rt.in_flight = std::mem::take(&mut self.prev_in_flight);
+        rt.font_wait_started = std::mem::take(&mut self.prev_font_wait);
         bump_generation_locked(&mut rt);
     }
 }
@@ -2809,5 +3039,272 @@ mod tests {
         assert!(mk(Some("https://betterdiscord.app/image/1234.png")).has_real_preview());
         assert!(!mk(None).has_real_preview());
         assert!(!mk(Some("https://opengraph.githubassets.com/1/catppuccin/discord")).has_real_preview());
+    }
+
+    #[test]
+    fn oversized_font_is_marked_failed_and_unblocks_family() {
+        let big_url = "https://example.org/oversized-font.woff2";
+        let css = format!(
+            r#"@font-face {{ font-family: 'OversizedFont'; src: url('{big_url}') format('woff2'); }}"#
+        );
+        let _guard = TestQuickCssGuard::install(&css);
+        assert!(has_font_faces_for(Theme::Darker, "OversizedFont"));
+
+        let oversized = vec![0u8; MAX_FONT_BYTES + 1];
+        assert!(handle_fetched_bytes(
+            &format!("theme:font:{big_url}"),
+            Some(&oversized),
+            None,
+        ));
+        assert!(lock_rt().failed_urls.contains_key(big_url));
+        // Failed face no longer claims a usable face and is not re-queued for fetching.
+        assert!(!has_font_faces_for(Theme::Darker, "OversizedFont"));
+        assert!(take_pending_fetches(Theme::Darker).is_empty());
+        // No pending wait remains for the family.
+        let (bytes, wait) = take_unregistered_font_bytes(Theme::Darker);
+        assert!(bytes.is_empty());
+        assert_eq!(wait, None);
+    }
+
+    #[test]
+    fn has_usable_font_face_requires_safe_https_and_non_failed_urls() {
+        let face = |url: &str| FontFaceSpec {
+            family: "DemoFont".to_owned(),
+            url: url.to_owned(),
+            weight: 400,
+            italic: false,
+            covers_basic_latin: true,
+        };
+        let empty = HashMap::new();
+        // Relative, http:, and data: URLs are not usable by the remote font fetcher.
+        assert!(!has_usable_font_face(
+            &[
+                face("/local/demo.woff2"),
+                face("http://example.org/demo.woff2"),
+                face("data:font/woff2;base64,AAAA"),
+            ],
+            "DemoFont",
+            &empty,
+        ));
+
+        // One safe https face alongside unusable faces counts as usable until it fails.
+        let url = "https://example.org/demo.woff2";
+        let faces = vec![face("data:font/woff2;base64,AAAA"), face(url)];
+        assert!(has_usable_font_face(&faces, "demofont", &empty));
+
+        let mut failed = HashMap::new();
+        failed.insert(url.to_owned(), "404".to_owned());
+        assert!(!has_usable_font_face(&faces, "DemoFont", &failed));
+
+        // End-to-end check through the theme runtime: when the last face fails, fallback becomes eligible.
+        let css = format!(
+            r#"@font-face {{ font-family: 'FailingFont'; src: url('{url}') format('woff2'); }}"#
+        );
+        let _guard = TestQuickCssGuard::install(&css);
+        assert!(has_font_faces_for(Theme::Darker, "FailingFont"));
+        assert!(handle_fetched_bytes(
+            &format!("theme:font:{url}"),
+            None,
+            Some("network error"),
+        ));
+        assert!(!has_font_faces_for(Theme::Darker, "FailingFont"));
+    }
+
+    #[test]
+    fn family_font_wait_is_bounded_and_orders_basic_latin_first() {
+        let mk = |url: &str, weight: u16, italic: bool, latin: bool| FontFaceSpec {
+            family: "Demo".to_owned(),
+            url: url.to_owned(),
+            weight,
+            italic,
+            covers_basic_latin: latin,
+        };
+        let faces = vec![
+            mk("https://example.org/cyrillic.woff2", 400, false, false),
+            mk("https://example.org/italic.woff2", 400, true, true),
+            mk("https://example.org/latin.woff2", 400, false, true),
+            mk("https://example.org/bold-ext.woff2", 700, false, false),
+        ];
+        let t0 = Instant::now();
+
+        // While one face is still downloading and within the wait bound, hold registration.
+        let cached_subset = |u: &str| u != "https://example.org/bold-ext.woff2";
+        let d0 = select_ready_family_faces(&faces, |_| false, cached_subset, None, t0);
+        assert_eq!(
+            d0,
+            FamilyFontReady::Wait {
+                started: t0,
+                remaining: FONT_FAMILY_WAIT_TIMEOUT,
+            }
+        );
+
+        let d1 = select_ready_family_faces(
+            &faces,
+            |_| false,
+            cached_subset,
+            Some(t0),
+            t0 + Duration::from_secs(1),
+        );
+        assert_eq!(
+            d1,
+            FamilyFontReady::Wait {
+                started: t0,
+                remaining: FONT_FAMILY_WAIT_TIMEOUT - Duration::from_secs(1),
+            }
+        );
+
+        // Once the bound elapses, emit what has arrived with Basic Latin upright first, then italic,
+        // then non-Latin subsets.
+        let d2 = select_ready_family_faces(
+            &faces,
+            |_| false,
+            cached_subset,
+            Some(t0),
+            t0 + FONT_FAMILY_WAIT_TIMEOUT,
+        );
+        let FamilyFontReady::Ready {
+            faces: ready,
+            still_pending,
+        } = d2
+        else {
+            panic!("expected Ready after wait timeout");
+        };
+        assert!(still_pending);
+        let urls: Vec<&str> = ready.iter().map(|f| f.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            vec![
+                "https://example.org/latin.woff2",
+                "https://example.org/italic.woff2",
+                "https://example.org/cyrillic.woff2",
+            ]
+        );
+
+        // When the slow face either fails or finishes, the family is no longer pending.
+        let d3 = select_ready_family_faces(
+            &faces,
+            |u| u == "https://example.org/bold-ext.woff2",
+            cached_subset,
+            Some(t0),
+            t0 + Duration::from_millis(100),
+        );
+        assert!(matches!(
+            d3,
+            FamilyFontReady::Ready {
+                still_pending: false,
+                ..
+            }
+        ));
+    }
+
+    fn minimal_woff1_bytes() -> Vec<u8> {
+        // Minimal valid WOFF1 container with 1 uncompressed 4-byte SFNT table (`head`).
+        let table_data = [0x01u8, 0x02, 0x03, 0x04];
+        let header_len: u32 = 44;
+        let dir_len: u32 = 20;
+        let data_offset = header_len + dir_len;
+        let total_woff_len = data_offset + table_data.len() as u32;
+        let total_sfnt_size: u32 = 12 + 16 + table_data.len() as u32;
+        let mut buf = Vec::with_capacity(total_woff_len as usize);
+        buf.extend_from_slice(b"wOFF");
+        buf.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // flavor (TrueType)
+        buf.extend_from_slice(&total_woff_len.to_be_bytes());
+        buf.extend_from_slice(&1u16.to_be_bytes()); // numTables
+        buf.extend_from_slice(&0u16.to_be_bytes()); // reserved
+        buf.extend_from_slice(&total_sfnt_size.to_be_bytes());
+        buf.extend_from_slice(&1u16.to_be_bytes()); // majorVersion
+        buf.extend_from_slice(&0u16.to_be_bytes()); // minorVersion
+        buf.extend_from_slice(&0u32.to_be_bytes()); // metaOffset
+        buf.extend_from_slice(&0u32.to_be_bytes()); // metaLength
+        buf.extend_from_slice(&0u32.to_be_bytes()); // metaOrigLength
+        buf.extend_from_slice(&0u32.to_be_bytes()); // privOffset
+        buf.extend_from_slice(&0u32.to_be_bytes()); // privLength
+        // TableDirectoryEntry (20 bytes)
+        buf.extend_from_slice(b"head");
+        buf.extend_from_slice(&data_offset.to_be_bytes());
+        buf.extend_from_slice(&(table_data.len() as u32).to_be_bytes()); // compLength
+        buf.extend_from_slice(&(table_data.len() as u32).to_be_bytes()); // origLength
+        buf.extend_from_slice(&0x0102_0304u32.to_be_bytes()); // origChecksum
+        buf.extend_from_slice(&table_data);
+        buf
+    }
+
+    #[test]
+    fn decode_font_bytes_handles_woff1_sfnt_and_rejects_invalid_data() {
+        let woff1 = minimal_woff1_bytes();
+        let sfnt = decode_font_bytes(&woff1).expect("WOFF1 should decompress to SFNT");
+        assert_eq!(&sfnt[..4], &[0x00, 0x01, 0x00, 0x00]);
+        assert_eq!(decode_font_bytes(&sfnt).as_deref(), Some(sfnt.as_slice()));
+        assert!(decode_font_bytes(b"<!doctype html><html>404</html>").is_none());
+        assert!(decode_font_bytes(b"wOFFtruncated").is_none());
+        // One table that claims 4 GB.
+        let mut huge = minimal_woff1_bytes();
+        huge[44 + 12..44 + 16].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(decode_font_bytes(&huge).is_none());
+        assert!(decode_font_bytes(b"wOF2truncated").is_none());
+    }
+
+    #[test]
+    fn cached_woff1_is_healed_and_corrupt_cache_is_rejected() {
+        let woff_url = "https://example.org/test-woff1-cached.woff";
+        let bad_url = "https://example.org/test-woff1-corrupt.woff";
+        let css = format!(
+            r#"
+@font-face {{ font-family: 'TestWoff1'; src: url('{woff_url}') format('woff'); }}
+@font-face {{ font-family: 'TestCorrupt'; src: url('{bad_url}') format('woff'); }}
+"#
+        );
+        let _guard = TestQuickCssGuard::install(&css);
+        let woff_path = cached_font_path(woff_url).expect("woff cache path");
+        let bad_path = cached_font_path(bad_url).expect("bad cache path");
+        let _ = write_atomic(&woff_path, &minimal_woff1_bytes());
+        let _ = write_atomic(&bad_path, b"not a font");
+
+        let (fonts, _) = take_unregistered_font_bytes(Theme::Darker);
+        assert_eq!(fonts.len(), 1);
+        assert_eq!(&fonts[0][..4], &[0x00, 0x01, 0x00, 0x00]);
+
+        let healed = std::fs::read(&woff_path).expect("healed file");
+        assert_eq!(&healed[..4], &[0x00, 0x01, 0x00, 0x00]);
+        assert!(!bad_path.exists());
+        assert!(!has_font_faces_for(Theme::Darker, "TestCorrupt"));
+
+        let _ = std::fs::remove_file(&woff_path);
+    }
+
+    #[test]
+    fn fetched_woff1_is_decompressed_and_invalid_font_is_marked_failed() {
+        let woff_url = "https://example.org/test-woff1-fetched.woff";
+        let bad_url = "https://example.org/test-woff1-fetched-404.woff";
+        let css = format!(
+            r#"
+@font-face {{ font-family: 'FetchedWoff1'; src: url('{woff_url}') format('woff'); }}
+@font-face {{ font-family: 'FetchedBad'; src: url('{bad_url}') format('woff'); }}
+"#
+        );
+        let _guard = TestQuickCssGuard::install(&css);
+        let woff_path = cached_font_path(woff_url).expect("woff cache path");
+        let bad_path = cached_font_path(bad_url).expect("bad cache path");
+        let _ = std::fs::remove_file(&woff_path);
+        let _ = std::fs::remove_file(&bad_path);
+
+        assert!(handle_fetched_bytes(
+            &format!("theme:font:{woff_url}"),
+            Some(&minimal_woff1_bytes()),
+            None,
+        ));
+        assert!(handle_fetched_bytes(
+            &format!("theme:font:{bad_url}"),
+            Some(b"<!doctype html>404"),
+            None,
+        ));
+
+        let stored = std::fs::read(&woff_path).expect("decoded SFNT should be cached");
+        assert_eq!(&stored[..4], &[0x00, 0x01, 0x00, 0x00]);
+        assert!(!bad_path.exists());
+        assert!(has_font_faces_for(Theme::Darker, "FetchedWoff1"));
+        assert!(!has_font_faces_for(Theme::Darker, "FetchedBad"));
+
+        let _ = std::fs::remove_file(&woff_path);
     }
 }

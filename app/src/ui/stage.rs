@@ -2068,13 +2068,7 @@ impl Root {
                 .rounded(px(4.))
                 .bg(color("--background-surface-high"))
                 .shadow(vec![
-                    gpui::BoxShadow {
-                        color: gpui::hsla(0., 0., 1., 0.08),
-                        offset: gpui::point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(1.),
-                        inset: false,
-                    },
+                    super::shadow_border(),
                     gpui::BoxShadow {
                         color: gpui::hsla(0., 0., 0., 0.24),
                         offset: gpui::point(px(0.), px(12.)),

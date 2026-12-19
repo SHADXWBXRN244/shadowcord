@@ -3347,7 +3347,8 @@ impl Root {
                             .rounded(px(8.))
                             .bg(color("--input-background-default"))
                             .border_1()
-                            .border_color(color("--border-subtle"))
+                            // `.searchBar_i16Ad0` (`599618`): `border: 1px solid var(--input-border-default)`.
+                            .border_color(color("--input-border-default"))
                             .pl(px(8.))
                             .flex()
                             .items_center()
