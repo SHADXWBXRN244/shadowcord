@@ -15436,6 +15436,8 @@ impl Root {
             })
             .collect();
         hovers.extend(extra_hovers.iter().cloned());
+        // An event description keeps a click on what acts (`embed::in_event_text`).
+        let event = embed::in_event_text();
         // Not in the pinned client: ValidUser fetches an unknown mentioned user under the pointer
         // (`plugin_hooks/valid_user.rs`); `None` while it is off.
         let unknown = self.valid_user_unknown(spans);
@@ -15512,6 +15514,13 @@ impl Root {
             // ends. Capture the role's server here, before the actual click.
             let role_guild = self.mention_guild().map(|guild| guild.id);
             element = element.on_piece_click_at(move |piece, bounds, _, cx| {
+                let acts = emoji.get(piece).is_some_and(Option::is_some)
+                    || user_mentions.get(piece).is_some_and(Option::is_some)
+                    || role_mentions.get(piece).is_some_and(Option::is_some)
+                    || games_click.get(piece).is_some_and(Option::is_some);
+                if event && acts {
+                    cx.stop_propagation();
+                }
                 if let Some(Some(kind)) = emoji.get(piece).cloned() {
                     let _ = root.update(cx, |this, cx| this.open_emoji_popout(kind, bounds, cx));
                 } else if let Some(Some(user)) = user_mentions.get(piece).copied() {
@@ -15623,7 +15632,13 @@ impl Root {
                 .collect();
             element = element.on_link_aux_click(marks, move |piece, _, cx| {
                 if let Some(Some((url, label))) = links.get(piece).cloned() {
-                    let _ = root.update(cx, |this, cx| this.follow_link(&url, &label, cx));
+                    let _ = root.update(cx, |this, cx| {
+                        if event {
+                            this.follow_untrusted_link(&url, cx);
+                        } else {
+                            this.follow_link(&url, &label, cx);
+                        }
+                    });
                 }
             });
         }
@@ -15641,9 +15656,28 @@ impl Root {
             || commands.iter().any(Option::is_some)
             || static_routes.iter().any(Option::is_some)
         {
+            // A spoiler still covered takes the click (module 302031 `removeObscurity` stops it).
+            let covered: Vec<bool> = spoilers
+                .iter()
+                .map(|spoiler| {
+                    spoiler.is_some_and(|start| {
+                        !(self.spoilers_shown()
+                            || self.revealed.contains(&(key.0, key.1, start))
+                            || plugin_hooks::all_spoilers_revealed(&self.revealed, key.0))
+                    })
+                })
+                .collect();
             let spoilers = spoilers.to_vec();
             let root = self.weak.clone();
             element = element.on_piece_click(move |piece, window, cx| {
+                let acts = covered.get(piece).copied().unwrap_or(false)
+                    || links.get(piece).is_some_and(Option::is_some)
+                    || channels.get(piece).is_some_and(Option::is_some)
+                    || commands.get(piece).is_some_and(Option::is_some)
+                    || static_routes.get(piece).is_some_and(Option::is_some);
+                if event && acts {
+                    cx.stop_propagation();
+                }
                 let modifiers = window.modifiers();
                 let _ = root.update(cx, |this, cx| {
                     // A hidden spoiler takes the first click; a link inside it follows on the next.
@@ -15666,7 +15700,11 @@ impl Root {
                         return;
                     }
                     if let Some(Some((url, label))) = links.get(piece).cloned() {
-                        this.follow_link(&url, &label, cx);
+                        if event {
+                            this.follow_untrusted_link(&url, cx);
+                        } else {
+                            this.follow_link(&url, &label, cx);
+                        }
                     }
                     if let Some(Some(channel)) = channels.get(piece).copied() {
                         if (modifiers.control || modifiers.platform)
@@ -15710,6 +15748,9 @@ impl Root {
             let root = self.weak.clone();
             element = element.also_on_piece_click(move |piece, _, cx| {
                 if let Some(Some(sound)) = sounds.get(piece) {
+                    if event {
+                        cx.stop_propagation();
+                    }
                     let _ = root.update(cx, |this, cx| {
                         this.play_soundmoji(sound);
                         cx.notify();

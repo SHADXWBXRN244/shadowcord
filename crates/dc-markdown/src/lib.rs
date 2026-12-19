@@ -367,13 +367,36 @@ pub fn parse(source: &str) -> Vec<Block> {
 /// Parses a message into blocks; when `fix_codeblock_gap` is true, also swallows an extra
 /// trailing newline after closing a fenced code block (FixCodeblockGap).
 pub fn parse_with(source: &str, fix_codeblock_gap: bool) -> Vec<Block> {
+    parse_blocks(source, fix_codeblock_gap, true)
+}
+
+/// A scheduled event's description (`parseGuildEventDescription`, `GUILD_EVENT_RULES` of module 605275: the message
+/// rules without `codeBlock`, `blockQuote` and `br`): a fence or a `> ` line stays text.
+pub fn parse_guild_event(source: &str) -> Vec<Block> {
+    parse_blocks(source, false, false)
+}
+
+fn parse_blocks(source: &str, fix_codeblock_gap: bool, quotes_and_code: bool) -> Vec<Block> {
     let source = source.replace("\r\n", "\n").replace('\r', "\n");
     let mut blocks = Vec::new();
     let mut rest = source.as_str();
     let mut list_ordered: Option<bool> = None;
     let mut list_number = 0;
+    let spans: fn(&str) -> Vec<Span> = if quotes_and_code {
+        inline
+    } else {
+        inline_event
+    };
+    // An event description keeps its plain lines together as one text, so emphasis and inline code run across its
+    // line breaks as the text rules of module 478676 do.
+    let mut text: Option<String> = None;
+    let flush = |text: &mut Option<String>, blocks: &mut Vec<Block>| {
+        if let Some(text) = text.take() {
+            blocks.push(Block::Paragraph(spans(&text)));
+        }
+    };
     while !rest.is_empty() {
-        if let Some((language, text, consumed)) = code_block(rest) {
+        if quotes_and_code && let Some((language, text, consumed)) = code_block(rest) {
             blocks.push(Block::Code { language, text });
             rest = rest[consumed..]
                 .strip_prefix('\n')
@@ -384,7 +407,7 @@ pub fn parse_with(source: &str, fix_codeblock_gap: bool) -> Vec<Block> {
             list_ordered = None;
             continue;
         }
-        if let Some(quoted) = rest.strip_prefix(">>> ") {
+        if quotes_and_code && let Some(quoted) = rest.strip_prefix(">>> ") {
             for line in quoted.lines() {
                 blocks.push(Block::Quote(inline(line)));
             }
@@ -393,6 +416,7 @@ pub fn parse_with(source: &str, fix_codeblock_gap: bool) -> Vec<Block> {
         let (line, next) = rest.split_once('\n').unwrap_or((rest, ""));
         rest = next;
         if let Some((indent, number, body)) = list_item(line) {
+            flush(&mut text, &mut blocks);
             // The first item decides the list; later items follow it whatever marker they use.
             let ordered = *list_ordered.get_or_insert(number.is_some());
             if ordered && indent == 0 {
@@ -407,25 +431,37 @@ pub fn parse_with(source: &str, fix_codeblock_gap: bool) -> Vec<Block> {
             blocks.push(Block::ListItem {
                 depth,
                 number,
-                spans: inline(body),
+                spans: spans(body),
             });
             continue;
         }
         list_ordered = None;
         list_number = 0;
-        if let Some((level, text)) = heading(line) {
+        if let Some((level, heading)) = heading(line) {
+            flush(&mut text, &mut blocks);
             blocks.push(Block::Heading {
                 level,
-                spans: inline(text),
+                spans: spans(heading),
             });
-        } else if let Some(text) = subtext(line) {
-            blocks.push(Block::Subtext(inline(text)));
-        } else if let Some(quoted) = line.trim_start_matches(' ').strip_prefix("> ") {
+        } else if let Some(subtext) = subtext(line) {
+            flush(&mut text, &mut blocks);
+            blocks.push(Block::Subtext(spans(subtext)));
+        } else if let Some(quoted) = line
+            .trim_start_matches(' ')
+            .strip_prefix("> ")
+            .filter(|_| quotes_and_code)
+        {
             blocks.push(Block::Quote(inline(quoted)));
-        } else {
+        } else if quotes_and_code {
             blocks.push(Block::Paragraph(inline(line)));
+        } else if let Some(text) = text.as_mut() {
+            text.push('\n');
+            text.push_str(line);
+        } else {
+            text = Some(line.to_owned());
         }
     }
+    flush(&mut text, &mut blocks);
     blocks
 }
 
@@ -448,6 +484,9 @@ struct Rules {
     links: bool,
     /// `[label](address)` (the `link` rule, gated by `allowLinks` in module 694403); bare addresses stay links.
     masked: bool,
+    /// simple-markdown's own `inlineCode` (module 478676), for rule sets without `codeBlock`: any run of backticks
+    /// opens, a run as long closes, and the text between may hold line breaks.
+    ticks: bool,
 }
 
 pub fn inline(source: &str) -> Vec<Span> {
@@ -459,6 +498,25 @@ pub fn inline(source: &str) -> Vec<Span> {
             mentions: true,
             links: true,
             masked: true,
+            ticks: false,
+        },
+        &mut spans,
+    );
+    spans
+}
+
+/// The inline rules of an event description (`GUILD_EVENT_RULES`): the message rules, with a fence left to
+/// `inlineCode` since `codeBlock` is not among them.
+fn inline_event(source: &str) -> Vec<Span> {
+    let mut spans = Vec::new();
+    walk(
+        source,
+        Style::default(),
+        Rules {
+            mentions: true,
+            links: true,
+            masked: true,
+            ticks: true,
         },
         &mut spans,
     );
@@ -487,6 +545,7 @@ fn inline_reply_spans(source: &str, masked_links: bool) -> Vec<Span> {
         mentions: true,
         links: true,
         masked: masked_links,
+        ticks: false,
     };
     let mut spans = Vec::new();
     let mut rest = source.as_str();
@@ -584,6 +643,7 @@ pub fn embed_title(source: &str, allow_links: bool) -> Vec<Span> {
             mentions: false,
             links: allow_links,
             masked: allow_links,
+            ticks: false,
         },
         &mut spans,
     );
@@ -832,6 +892,30 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// `inlineCode` of module 478676, `^(`+)([\s\S]*?[^`])\1(?!`)`: the opening run, backtracking to a shorter one when a
+/// longer finds no close, then the first run of exactly that length after text that does not end in a backtick.
+/// The length matched and the code.
+fn inline_code(rest: &str) -> Option<(usize, &str)> {
+    let run = rest.bytes().take_while(|byte| *byte == b'`').count();
+    (1..=run).rev().find_map(|open| {
+        let body = &rest[open..];
+        let bytes = body.as_bytes();
+        let mut at = 1;
+        while at < bytes.len() {
+            if bytes[at] != b'`' {
+                at += 1;
+                continue;
+            }
+            let length = bytes[at..].iter().take_while(|byte| **byte == b'`').count();
+            if length == open && bytes[at - 1] != b'`' {
+                return Some((open + at + open, &body[..at]));
+            }
+            at += length;
+        }
+        None
+    })
+}
+
 /// The first closing mark with text before it. As in the original `\*\*(?!\*)`, a closer cannot be followed by more of
 /// its own character, `~~` cannot be followed by `_`, and `_` emphasis requires a word boundary after the closing `_`
 /// (`^\b_..._\b` in module 478676).
@@ -1005,6 +1089,7 @@ fn walk(source: &str, style: Style, rules: Rules, spans: &mut Vec<Span>) {
                     mentions: rules.mentions,
                     links: false,
                     masked: false,
+                    ticks: rules.ticks,
                 },
                 &mut inner_spans,
             );
@@ -1106,6 +1191,27 @@ fn walk(source: &str, style: Style, rules: Rules, spans: &mut Vec<Span>) {
                 kind: Kind::Unicode,
             });
             at += length;
+            continue;
+        }
+        if rules.ticks && rest.starts_with('`') {
+            match inline_code(rest) {
+                Some((length, code)) => {
+                    push(
+                        code,
+                        Style {
+                            code: true,
+                            ..style
+                        },
+                        spans,
+                    );
+                    at += length;
+                }
+                // The text rule takes the one backtick; a shorter run may open at the next.
+                None => {
+                    push("`", style, spans);
+                    at += 1;
+                }
+            }
             continue;
         }
         let mark = MARKS.iter().find_map(|(mark, apply)| {
@@ -1915,12 +2021,78 @@ mod tests {
     }
 
     #[test]
+    fn event_descriptions_leave_quotes_and_fences_to_text_per_module_605275() {
+        let text = |spans: &[Span]| {
+            spans
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect::<String>()
+        };
+        // `GUILD_EVENT_RULES` has no `blockQuote`: a quoted line stays text.
+        let blocks = parse_guild_event("> note\n>>> more");
+        let [Block::Paragraph(spans)] = blocks.as_slice() else {
+            panic!("{blocks:?}");
+        };
+        assert_eq!(text(spans), "> note\n>>> more");
+        assert!(
+            spans
+                .iter()
+                .all(|span| span.kind == Kind::Text && !span.style.code)
+        );
+        // No `codeBlock` either: a fence is simple-markdown's `inlineCode`, its line breaks kept.
+        let blocks = parse_guild_event("before\n```js\nlet x = 1;\n```\nafter");
+        let [Block::Paragraph(spans)] = blocks.as_slice() else {
+            panic!("{blocks:?}");
+        };
+        let shown: Vec<(&str, bool)> = spans
+            .iter()
+            .map(|span| (span.text.as_str(), span.style.code))
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("before\n", false),
+                ("js\nlet x = 1;\n", true),
+                ("\nafter", false)
+            ]
+        );
+        // `^(`+)` backtracks to a shorter run when the longer one never closes.
+        let spans = inline_event("```x`` and `y`");
+        let shown: Vec<(&str, bool)> = spans
+            .iter()
+            .map(|span| (span.text.as_str(), span.style.code))
+            .collect();
+        assert_eq!(shown, vec![("`x", true), (" and ", false), ("y", true)]);
+        assert_eq!(text(&inline_event("``` alone")), "``` alone");
+        // Emphasis runs across a line break; headings, lists and subtext stay blocks.
+        let blocks = parse_guild_event("**Every\none**\n## Lineup\n- first\n-# small");
+        assert!(
+            matches!(&blocks[0], Block::Paragraph(spans) if spans.len() == 1 && spans[0].style.bold)
+        );
+        assert!(matches!(blocks[1], Block::Heading { level: 2, .. }));
+        assert!(matches!(
+            blocks[2],
+            Block::ListItem {
+                depth: 0,
+                number: None,
+                ..
+            }
+        ));
+        assert!(matches!(blocks[3], Block::Subtext(_)));
+        assert_eq!(blocks.len(), 4);
+        // Messages keep both rules.
+        assert!(matches!(parse("> note")[0], Block::Quote(_)));
+        assert!(matches!(parse("```js\nx\n```")[0], Block::Code { .. }));
+    }
+
+    #[test]
     fn mixed_letters_and_markup_never_cut_inside_a_letter() {
         for text in mixed_texts(20_000) {
             let _ = parse(&text);
             let _ = inline(&text);
             let _ = inline_reply(&text, true);
             let _ = embed_title(&text, true);
+            let _ = parse_guild_event(&text);
             let _ = attachment_link(&text);
         }
     }

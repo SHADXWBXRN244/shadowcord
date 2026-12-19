@@ -1,6 +1,8 @@
 //! Capture only: `content demo <set>` puts messages whose content opens popouts (a role mention, a code block, a server
 //! tag, a bot tag, a role icon, attachments, embeds) into the open channel, in memory only. Nothing is sent anywhere.
-//! Sets: `roles`, `code`, `header`, `files`, `embeds`, `reply`, `links`, `reactions`.
+//! Sets: `roles`, `code`, `header`, `files`, `embeds`, `reply`, `links`, `reactions`, `events`; `event-list`,
+//! `event-detail` and `event-detail-missing` open the Events modal, or the detail of the demo event with a cover or of
+//! the one whose cover is missing.
 
 use super::Root;
 use dc_state::members::Member;
@@ -14,6 +16,9 @@ const ICON_ROLE: Id = 900_102;
 const GRAD2: Id = 900_103;
 const GRAD3: Id = 900_104;
 const GRAD_PLAIN: Id = 900_105;
+/// The demo events: the first with a cover made here, the second with a cover the CDN does not have.
+const DEMO_EVENT: Id = 1_568_700_000_000_000_001;
+const DEMO_EVENT_404: Id = 1_568_700_000_000_000_002;
 
 impl Root {
     pub(crate) fn script_content(&mut self, words: &[&str], cx: &mut Context<Self>) -> String {
@@ -278,6 +283,33 @@ impl Root {
                     }]}),
                 );
             }
+            "events" => {
+                let Some(guild) = guild else {
+                    return "content: open a server first".to_owned();
+                };
+                self.demo_events(guild, now);
+                for event in [DEMO_EVENT, DEMO_EVENT_404] {
+                    push(
+                        person(900, "ada"),
+                        &format!("https://discord.com/events/{guild}/{event}"),
+                        json!({}),
+                    );
+                }
+            }
+            "event-list" | "event-detail" | "event-detail-missing" => {
+                let Some(guild) = guild else {
+                    return "content: open a server first".to_owned();
+                };
+                self.open_guild_events(cx);
+                self.demo_events(guild, now);
+                match *set {
+                    "event-detail" => self.open_event_detail(DEMO_EVENT, cx),
+                    "event-detail-missing" => self.open_event_detail(DEMO_EVENT_404, cx),
+                    _ => {}
+                }
+                cx.notify();
+                return format!("content: opened {set}");
+            }
             other => return format!("content: no demo set {other}"),
         }
         let list = self.stores.messages.entry(channel).or_default();
@@ -287,6 +319,75 @@ impl Root {
         self.rebuild_rows();
         cx.notify();
         format!("content: added {added} demo messages to {channel}")
+    }
+
+    /// The two demo events in `guild`, and the first one's cover: a 2.5:1 picture made here, put where the cover's
+    /// download would put it.
+    fn demo_events(&mut self, guild: Id, now: chrono::DateTime<chrono::Utc>) {
+        let start = |days: i64| {
+            (now + chrono::Duration::days(days)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        };
+        let events = [
+            (
+                DEMO_EVENT,
+                "Movie Night",
+                "**Every one** is welcome, see [the site](https://example.com) first.\n> note stays as typed\n\
+                 ## Lineup\n- the first film\n- the second film\n-# snacks are on you",
+                "democover",
+                start(2),
+            ),
+            (
+                DEMO_EVENT_404,
+                "Board Game Evening",
+                "Bring a game you like.",
+                "demomissingcover",
+                start(3),
+            ),
+        ];
+        for (id, name, description, image, start) in events {
+            self.stores.scheduled_events.dispatch(
+                "FETCH_GUILD_EVENT",
+                &json!({"guildScheduledEvent": {
+                    "id": id.to_string(),
+                    "guild_id": guild.to_string(),
+                    "name": name,
+                    "description": description,
+                    "scheduled_start_time": start,
+                    "status": 1,
+                    "entity_type": 3,
+                    "entity_metadata": {"location": "Online"},
+                    "image": image,
+                }}),
+            );
+        }
+        let key = super::guild_events::event_cover_key(
+            DEMO_EVENT,
+            "democover",
+            super::guild_events::event_cover_size(),
+        );
+        if self.images.contains_key(&key) {
+            return;
+        }
+        let picture = image::RgbImage::from_fn(1280, 512, |x, y| {
+            let band = (x + y) / 64 % 2 == 0;
+            let r = (40 + x * 120 / 1280) as u8;
+            let g = (60 + y * 100 / 512) as u8;
+            let b = if band { 200 } else { 160 };
+            image::Rgb([r, g, b])
+        });
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        if picture
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .is_ok()
+        {
+            self.images.insert(
+                key,
+                std::sync::Arc::new(gpui::Image::from_bytes(
+                    gpui::ImageFormat::Png,
+                    bytes.into_inner(),
+                )),
+            );
+        }
     }
 
     /// A role with a unicode icon and a member of it, in a server that has role icons.

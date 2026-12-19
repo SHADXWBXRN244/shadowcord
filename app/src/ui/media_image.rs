@@ -359,6 +359,15 @@ const CDN_SIZES: [u32; 31] = [
     512, 600, 640, 1024, 1280, 1536, 2048, 3072, 4096,
 ];
 
+/// The first size the CDN serves that holds `wanted` pixels, else its largest.
+pub(super) fn cdn_size_at_least(wanted: f32) -> u32 {
+    CDN_SIZES
+        .iter()
+        .copied()
+        .find(|size| wanted <= *size as f32)
+        .unwrap_or(4096)
+}
+
 /// The size a custom emoji's copy is asked for at: `getEmojiURL` (486020) asks for the drawn size times
 /// `devicePixelRatio`, the first CDN size that holds it. Every place shares one copy of an emoji (`custom:<id>`), so
 /// it is the picker's and a jumbo emoji's 48px, which also holds a message's 22px.
@@ -376,13 +385,7 @@ pub(super) fn emoji_url_at_ratio(url: &str, ratio: f32) -> Option<String> {
         .find(|(name, _)| name == "size")
         .and_then(|(_, value)| value.parse::<u32>().ok())
         .unwrap_or(0);
-    let wanted = EMOJI_DRAWN * ratio.max(1.);
-    let size = CDN_SIZES
-        .iter()
-        .copied()
-        .find(|size| wanted <= *size as f32)
-        .unwrap_or(4096)
-        .max(existing);
+    let size = cdn_size_at_least(EMOJI_DRAWN * ratio.max(1.)).max(existing);
     let others: Vec<(String, String)> = parsed
         .query_pairs()
         .filter(|(name, _)| name != "size")

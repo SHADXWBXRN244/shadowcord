@@ -730,6 +730,19 @@ impl Selection {
         (from < to).then_some((from, to.min(length)))
     }
 
+    /// The text each line of a drawn block shows, pictures left out.
+    #[cfg(all(test, feature = "capture"))]
+    pub fn drawn_lines(&self, key: (u64, u32)) -> Option<Vec<String>> {
+        let laid = self.blocks.get(&key)?.laid.as_ref()?.borrow();
+        let mut lines = vec![String::new(); laid.lines];
+        for fragment in &laid.fragments {
+            if let Some(line) = lines.get_mut(fragment.line) {
+                line.push_str(&fragment.shaped.text);
+            }
+        }
+        Some(lines)
+    }
+
     /// Extracts selected text directly from registered `blocks` (used for pins, search results, embeds, and forwarded blocks).
     pub fn selected_blocks_text(&self) -> String {
         let Some((start, end)) = self.range() else {
@@ -1009,24 +1022,56 @@ pub struct Laid {
 
 /// `-webkit-line-clamp`: the lines past `lines` are left out and the last kept line ends in an ellipsis, cut further
 /// until the ellipsis fits. An emoji or a boxed piece at the end of that line goes, since the ellipsis follows text.
+/// `more` says text follows this block (a later block of a [`ClampGroup`]), so a block that ends on the last line
+/// still gets the ellipsis; `blank` is the piece an empty last line draws its ellipsis in.
 fn clamp_lines(
     laid: &mut Laid,
     lines: usize,
     pieces: &[Piece],
     max_width: Option<Pixels>,
+    (more, blank): (bool, Option<usize>),
     window: &Window,
 ) {
-    if lines == 0 || laid.lines <= lines {
+    if lines == 0 || laid.lines < lines || (laid.lines == lines && !more) {
         return;
     }
     laid.cut = true;
     laid.fragments.retain(|fragment| fragment.line < lines);
     laid.lines = lines;
     let limit = max_width.unwrap_or(laid.width);
+    let empty = !laid
+        .fragments
+        .iter()
+        .any(|fragment| fragment.line == lines - 1);
+    if let Some(piece) = blank.filter(|_| empty) {
+        let shaped = shape(&pieces[piece], "\u{2026}", window);
+        laid.fragments.push(Fragment {
+            width: shaped.width,
+            shaped,
+            x: px(0.),
+            text_offset: px(0.),
+            line: lines - 1,
+            piece,
+            start: pieces.iter().map(|piece| piece.text.len()).sum(),
+            join_reversed: false,
+            atom: 0,
+        });
+    } else {
+        cut_last_line(laid, lines - 1, pieces, limit, window);
+    }
+    laid.width = laid
+        .fragments
+        .iter()
+        .map(|fragment| fragment.x + fragment.width)
+        .fold(px(0.), Pixels::max);
+}
+
+/// Ends `line` in an ellipsis after its last text, cut further until the ellipsis fits in `limit`.
+fn cut_last_line(laid: &mut Laid, line: usize, pieces: &[Piece], limit: Pixels, window: &Window) {
     while let Some(last) = laid
         .fragments
         .iter()
-        .rposition(|fragment| fragment.line == lines - 1)
+        .rposition(|fragment| fragment.line == line)
     {
         let fragment = &laid.fragments[last];
         let piece = &pieces[fragment.piece];
@@ -1047,11 +1092,6 @@ fn clamp_lines(
         fragment.shaped = shaped;
         break;
     }
-    laid.width = laid
-        .fragments
-        .iter()
-        .map(|fragment| fragment.x + fragment.width)
-        .fold(px(0.), Pixels::max);
 }
 
 /// Splits after each run of whitespace, so a fragment is a word with its trailing spaces.
@@ -1717,6 +1757,62 @@ type PieceHover = Rc<dyn Fn(Option<(usize, Bounds<Pixels>)>, &mut Window, &mut A
 /// What `PieceHover` was last told: the piece and the fragment of it, or that the pointer is on none.
 type Reported = Option<(usize, usize)>;
 
+/// `-webkit-line-clamp` over a column of blocks (the `.truncate_414Hsw` box of an event description): the blocks
+/// share one budget of lines in order, a block past it takes no room, and the last line kept ends in an ellipsis when
+/// more text follows it, even an empty line.
+pub struct ClampGroup {
+    lines: usize,
+    /// Each block's pieces and how far in from the group's left edge it starts (a list item's indent).
+    blocks: RefCell<Vec<(Rc<Vec<Piece>>, Pixels)>>,
+}
+
+impl ClampGroup {
+    pub fn new(lines: usize) -> Rc<Self> {
+        Rc::new(Self {
+            lines,
+            blocks: RefCell::default(),
+        })
+    }
+}
+
+/// A block of a [`ClampGroup`]: the lines of the blocks before it, laid out at their own widths, come out of the
+/// budget first. A block past the budget is left empty.
+fn clamp_in_group(
+    laid: &mut Laid,
+    (group, index, inset): &(Rc<ClampGroup>, usize, Pixels),
+    pieces: &[Piece],
+    wrap_at: Option<Pixels>,
+    direction: Direction,
+    window: &Window,
+) {
+    let blocks = group.blocks.borrow();
+    let mut before = 0;
+    for (other, other_inset) in blocks.iter().take(*index) {
+        if before >= group.lines {
+            break;
+        }
+        let width = wrap_at.map(|width| (width + *inset - *other_inset).max(px(1.)));
+        before += lay_out(other, width, false, px(0.), direction, window).lines;
+    }
+    let left = group.lines.saturating_sub(before);
+    if left == 0 {
+        laid.fragments.clear();
+        laid.lines = 0;
+        laid.width = px(0.);
+        laid.cut = true;
+        return;
+    }
+    let more = index + 1 < blocks.len();
+    clamp_lines(
+        laid,
+        left,
+        pieces,
+        wrap_at,
+        (more, pieces.len().checked_sub(1)),
+        window,
+    );
+}
+
 pub struct Inline {
     pieces: Rc<Vec<Piece>>,
     line_height: Pixels,
@@ -1728,6 +1824,8 @@ pub struct Inline {
     nowrap: bool,
     /// `-webkit-line-clamp`, and where to say whether lines were left out.
     clamp: Option<(usize, Rc<std::cell::Cell<bool>>)>,
+    /// The [`ClampGroup`] this block is in, its place there and its inset.
+    group: Option<(Rc<ClampGroup>, usize, Pixels)>,
     on_piece_click: Option<PieceClick>,
     on_piece_click_at: Option<PieceClickAt>,
     on_piece_hover: Option<PieceHover>,
@@ -1826,6 +1924,7 @@ pub fn inline(pieces: Vec<Piece>, line_height: Pixels) -> Inline {
         truncate: false,
         nowrap: false,
         clamp: None,
+        group: None,
         on_piece_click: None,
         on_piece_click_at: None,
         on_piece_hover: None,
@@ -1906,6 +2005,18 @@ impl Inline {
     /// `cut` is set after each layout to whether lines were left out.
     pub fn line_clamp(mut self, lines: usize, cut: Rc<std::cell::Cell<bool>>) -> Self {
         self.clamp = Some((lines, cut));
+        self
+    }
+
+    /// Makes this the next block of `group`, starting `inset` in from the group's left edge. `blank` is the style an
+    /// ellipsis on an empty last line takes; it is kept as a last piece without text.
+    pub fn clamp_group(mut self, group: &Rc<ClampGroup>, inset: Pixels, mut blank: Piece) -> Self {
+        blank.text.clear();
+        Rc::make_mut(&mut self.pieces).push(blank);
+        let mut blocks = group.blocks.borrow_mut();
+        self.group = Some((group.clone(), blocks.len(), inset));
+        blocks.push((self.pieces.clone(), inset));
+        drop(blocks);
         self
     }
 
@@ -2349,6 +2460,7 @@ impl Element for Inline {
         let truncate = self.truncate;
         let nowrap = self.nowrap;
         let clamp = self.clamp.clone();
+        let group = self.group.clone();
         let indent = self.first_line_indent.clone();
         let direction = self.direction;
         let id =
@@ -2362,8 +2474,10 @@ impl Element for Inline {
                     .as_ref()
                     .map_or(px(0.), |indent| indent(window).max(px(0.)));
                 let mut result = lay_out(&pieces, wrap_at, truncate, indent, direction, window);
-                if let Some((lines, cut)) = &clamp {
-                    clamp_lines(&mut result, *lines, &pieces, wrap_at, window);
+                if let Some(group) = &group {
+                    clamp_in_group(&mut result, group, &pieces, wrap_at, direction, window);
+                } else if let Some((lines, cut)) = &clamp {
+                    clamp_lines(&mut result, *lines, &pieces, wrap_at, (false, None), window);
                     cut.set(result.cut);
                 }
                 order_lines(&mut result, &pieces, wrap_at, direction);
