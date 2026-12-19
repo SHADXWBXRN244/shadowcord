@@ -723,6 +723,13 @@ pub async fn run(
                 };
                 let _ = writeln!(output, "{note}");
             }
+            // Capture only: `messages-failed` fails the open channel's message request (`LOAD_MESSAGES_FAILURE`).
+            ["messages-failed"] => {
+                cx.update(|cx| {
+                    root.update(cx, |root, cx| root.script_messages_failed(cx))
+                });
+                let _ = writeln!(output, "messages-failed: delivered");
+            }
             ["gw", name, json @ ..] => {
                 // `{dm_user}` stands for the open DM's recipient (local fixtures for someone else's presence).
                 let recipient = root.read_with(cx, |root, _| root.script_dm_user());

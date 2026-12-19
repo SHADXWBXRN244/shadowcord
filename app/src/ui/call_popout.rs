@@ -922,6 +922,12 @@ mod root_tests {
             assert!(root.saved_flags(THEIRS).delete_other);
         });
 
+        // The sends above acked the channel at their own ids (module 218461 `eZ`), which are newer than the ids
+        // below: the channel goes back to read up to the message replied to.
+        root.update(cx, |root, _| {
+            root.stores.read_states.ack_local(VOICE, THEIRS, false);
+        });
+
         use dc_state::message_window::{FetchSpec, Jump};
         let incoming = THEIRS + 1;
         let payload = |id: Id| {

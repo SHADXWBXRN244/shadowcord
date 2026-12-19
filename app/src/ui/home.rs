@@ -250,8 +250,13 @@ impl Root {
         self.confirm_delete = None;
         self.selection.borrow_mut().clear_all();
         self.note_activity();
-        self.unread_from = None;
-        self.keys.pending_live_read = None;
+        // Module 218461 `CHANNEL_SELECT`: the NEW line goes with the channel that is left (`eJ`).
+        if channel_changed || was_elsewhere {
+            self.unread_from = None;
+            self.unread_stale = false;
+            self.keys.pending_live_read = None;
+            self.keys.read_waits_at = None;
+        }
         self.clear_navigation_overlays();
         if let Some(channel) = channel {
             self.remember_channel(channel);

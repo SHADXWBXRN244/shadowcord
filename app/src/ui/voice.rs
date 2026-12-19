@@ -298,6 +298,7 @@ impl Root {
         crate::sounds::prefetch_call_sounds();
         self.open_call(guild, channel);
         super::voice_panel::rtc_debug::on_voice_channel_select(Some(channel), cx);
+        self.voice_channel_selected(channel);
         if let Some(sound) = super::voice_sounds::connect_start_sound(
             self.rtc_join_sounds(),
             self.room(guild, channel),

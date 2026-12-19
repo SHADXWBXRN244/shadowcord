@@ -710,6 +710,7 @@ impl Root {
                     .children(skeleton)
                     .children(self.messages_load_error(cx))
                     .children(self.new_messages_bar(cx))
+                    .children(self.messages_error_bar(cx))
                     .children(self.jump_to_present_bar(cx))
                     .into_any_element()
             }

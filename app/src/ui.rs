@@ -1311,8 +1311,8 @@ enum Row {
     /// The start of a DM's history.
     Welcome,
     Divider(String),
-    /// The red line before the first unread message.
-    NewDivider,
+    /// The red line before the first unread message; `mid_group` when that message continues its group.
+    NewDivider { mid_group: bool },
     /// The start of a forum post: its icon and title (`container_Wp3SYH`).
     PostIntro,
     /// Follow and Copy Link under a forum post's first message (`container_HeWz1C`).
@@ -1339,7 +1339,7 @@ enum RowKey {
     SkeletonAfter(usize),
     Welcome,
     Divider(String),
-    NewDivider,
+    NewDivider { mid_group: bool },
     PostIntro,
     PostActions,
     Spacer,
@@ -2183,6 +2183,11 @@ pub struct Root {
     viewport: (f32, f32),
     /// The open channel and the ack its unread messages started after, for the NEW divider.
     unread_from: Option<(Id, Id)>,
+    /// The NEW line went stale with a blur (`oldestUnreadMessageIdStale`, module 218461): the next message not read
+    /// at once moves it.
+    unread_stale: bool,
+    /// The window lost focus (`WINDOW_FOCUS` false), as opposed to a foreground sample taken while it kept it.
+    window_blurred: bool,
     /// A jump to a message in flight, and the flash it leaves (`jump.rs`).
     jump: jump::JumpUi,
     /// The expression picker, open from the composer or for a reaction.
@@ -2987,6 +2992,8 @@ impl Root {
             interaction_ui: interaction_flow::State::default(),
             viewport: (1280., 720.),
             unread_from: None,
+            unread_stale: false,
+            window_blurred: false,
             jump: jump::JumpUi::default(),
             picker_field: None,
             picker: None,
@@ -3627,6 +3634,12 @@ impl Root {
                 let ready_prev_place = (name == "READY"
                     && (self.hydrated_from_cache || self.stores.current_user.is_some()))
                 .then_some((self.guild, self.channel));
+                // Where the open channel's view is, kept across the reload READY starts (module 730276 keeps a
+                // mounted list where it is).
+                let ready_anchor = ready_prev_place
+                    .is_some()
+                    .then(|| self.scroll_anchor())
+                    .flatten();
                 let open_channel = self.channel.map(|id| id.to_string());
                 let event_channel = data["channel_id"].as_str();
                 let affects_open_channel =
@@ -3668,6 +3681,19 @@ impl Root {
                 let updated_message_id = (name == "MESSAGE_UPDATE" && affects_open_channel)
                     .then(|| data["id"].as_str().and_then(|s| s.parse::<Id>().ok()))
                     .flatten();
+                if name == "MESSAGE_CREATE"
+                    && let Some(ch) = event_channel.and_then(|id| id.parse::<Id>().ok())
+                {
+                    self.sync_side_scroll_state(ch);
+                }
+                if name == "MESSAGE_UPDATE"
+                    && affects_open_channel
+                    && let Some(id) = data["id"].as_str().and_then(|s| s.parse::<Id>().ok())
+                {
+                    self.row_heights.remove(&RowKey::Message { id, head: true });
+                    self.row_heights
+                        .remove(&RowKey::Message { id, head: false });
+                }
                 // Nothing on screen reads what this event changes: the stores take it without a redraw.
                 self.watch_spotify_arrivals(&name, &data);
                 let unseen = self.dispatch_unseen(&name, &data);
@@ -3683,7 +3709,29 @@ impl Root {
                 {
                     page_shelf::remove(channel);
                 }
+                let acked_channel = (name == "MESSAGE_ACK")
+                    .then(|| event_channel.and_then(|id| id.parse::<Id>().ok()))
+                    .flatten();
+                let acked_before = acked_channel.and_then(|channel| {
+                    self.stores
+                        .read_states
+                        .states
+                        .get(&channel)
+                        .map(|state| state.acked)
+                });
                 self.stores.dispatch(&name, &data);
+                if let Some(channel) = acked_channel {
+                    self.open_channel_acked(channel, acked_before);
+                }
+                if matches!(name.as_str(), "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK")
+                    && let Some(channel) = event_channel.and_then(|id| id.parse::<Id>().ok())
+                    && self.drop_read_line(channel)
+                    && !rebuild_messages
+                {
+                    let anchor = self.scroll_anchor();
+                    self.rebuild_rows();
+                    self.restore_scroll_anchor(anchor);
+                }
                 if matches!(name.as_str(), "READY" | "USER_SETTINGS_PROTO_UPDATE") {
                     self.refresh_focus_mode(cx);
                 }
@@ -4090,10 +4138,12 @@ impl Root {
                     self.refresh_start_members();
                     self.guild_subscriptions_connection_open();
                     if let Some((prev_guild, prev_channel)) = ready_prev_place {
-                        self.reconcile_after_ready(prev_guild, prev_channel, cx);
+                        self.reconcile_after_ready(prev_guild, prev_channel, ready_anchor, cx);
                     } else {
                         self.after_ready(cx);
                     }
+                    // `CONNECTION_OPEN` ends every load, and the messages waiting for one go.
+                    self.send_pump();
                     if start_cache::enabled() {
                         let trimming = std::time::Instant::now();
                         let last_guild = self.cache_guild();
@@ -4148,6 +4198,23 @@ impl Root {
                     if self.stores.private_channels.iter().any(|dm| dm.id == cid) {
                         self.sync_ready_dm_cache(false);
                     }
+                }
+                // Module 218461 `MESSAGE_CREATE`: the account's own message (not a self-mentionable system one) is a
+                // local ack of its channel.
+                if name == "MESSAGE_CREATE"
+                    && let Some(cid) = data["channel_id"]
+                        .as_str()
+                        .and_then(|id| id.parse::<Id>().ok())
+                    && data["author"]["id"].as_str().and_then(|id| id.parse::<Id>().ok())
+                        == self.stores.current_user.as_ref().map(|me| me.id)
+                    && data["type"].as_u64() != Some(46)
+                    && self.own_message_sent(cid)
+                    && !rebuild_messages
+                    && Some(cid) == self.channel
+                {
+                    let anchor = self.scroll_anchor();
+                    self.rebuild_rows();
+                    self.restore_scroll_anchor(anchor);
                 }
                 if name == "MESSAGE_CREATE"
                     && data["channel_id"].as_str()
@@ -4284,7 +4351,7 @@ impl Root {
                 plugin_hooks::message_fetch_timer::finish_fetch(channel);
                 if jump::should_ignore_initial_load(
                     &self.stores.window(channel),
-                    self.jump_pending_for(channel),
+                    self.message_jump_pending_for(channel),
                 ) {
                     return;
                 }
@@ -4292,6 +4359,8 @@ impl Root {
                 let hooked = self.plugins_loaded_page(channel, true, false, &page);
                 let for_open = Some(channel) == self.channel;
                 let anchor = for_open.then(|| self.scroll_anchor()).flatten();
+                // The first page of a channel just opened (`restoreScroll` runs once, as its list mounts).
+                let first_open = for_open && self.take_opening(channel);
                 self.messages_retry_attempts.remove(&channel);
                 self.stores.load_messages_since(
                     channel,
@@ -4300,8 +4369,21 @@ impl Root {
                 );
                 self.message_peek_on_messages_loaded(channel);
                 self.reinsert_local_sends(channel);
+                self.send_pump();
                 if for_open {
-                    self.read_current_channel();
+                    self.drop_read_line(channel);
+                    if anchor.is_some() && !self.read_wherever_shown(channel) {
+                        // A view held above the bottom keeps the channel unread until it gets there (module
+                        // 218461 `eP`, "Not at bottom").
+                        if self.hold_unread_until_bottom(channel) {
+                            self.remember_unread_start(channel);
+                        }
+                    } else if !(first_open
+                        && anchor.is_none()
+                        && self.open_on_new_line(channel))
+                    {
+                        self.read_current_channel();
+                    }
                     self.rebuild_rows();
                     self.restore_scroll_anchor(anchor);
                 }
@@ -4338,10 +4420,12 @@ impl Root {
             }
             Update::MessagesFailed { channel } => {
                 self.stores.messages_failed(channel);
+                self.send_pump();
                 // The open channel's first page failed: the first content is as in as it will get, so the
                 // connecting screen ends (`splash_check` runs after every update).
                 if Some(channel) == self.channel {
                     self.ready = true;
+                    self.page_failed_here(channel);
                     regions::wake_kinds(cx, &[regions::Kind::Messages]);
                     self.schedule_messages_retry(channel, cx);
                 }
@@ -5854,6 +5938,7 @@ impl Root {
         &mut self,
         prev_guild: Option<Id>,
         prev_channel: Option<Id>,
+        anchor: Option<(Id, f32)>,
         cx: &mut Context<Self>,
     ) {
         let first_ready = !last_channel::recording();
@@ -5870,9 +5955,13 @@ impl Root {
                         }
                         self.subscribe_selected_channel(guild_id, chan);
                         if !self.current_channel().is_some_and(Channel::is_forum) {
+                            if first_ready {
+                                self.reopen_at_first_ready(chan);
+                            }
                             let _ = self.requests.send(Request::LoadMessages { channel: chan });
                         }
                         self.rebuild_rows();
+                        self.restore_scroll_anchor(anchor);
                     } else {
                         let channel = self.last_channel_of(guild_id);
                         self.select(guild_id, channel);
@@ -5886,10 +5975,14 @@ impl Root {
                     if self.stores.private_channels.iter().any(|dm| dm.id == dm_id) {
                         self.guild = None;
                         self.channel = Some(dm_id);
+                        if first_ready {
+                            self.reopen_at_first_ready(dm_id);
+                        }
                         let _ = self.requests.send(Request::LoadMessages { channel: dm_id });
                         self.stores.calls.connect_channel(dm_id, true, false);
                         self.calls_after_dispatch_effects();
                         self.rebuild_rows();
+                        self.restore_scroll_anchor(anchor);
                     } else {
                         self.select_home(None);
                     }
@@ -6116,8 +6209,14 @@ impl Root {
         last_channel::remember(guild, remembered);
         self.keep_current_channel_record_guild(guild, channel);
         self.clear_navigation_overlays();
-        self.unread_from = None;
-        self.keys.pending_live_read = None;
+        // Module 218461 `CHANNEL_SELECT`: the NEW line goes with the channel that is left (`eJ`); selecting the open
+        // channel again keeps it.
+        if route_changed {
+            self.unread_from = None;
+            self.unread_stale = false;
+            self.keys.pending_live_read = None;
+            self.keys.read_waits_at = None;
+        }
         self.data_revision += 1;
         if let Some(channel) = channel {
             self.remember_channel(channel);
@@ -8078,7 +8177,9 @@ impl Root {
             Row::SkeletonAfter(flat) => Some(RowKey::SkeletonAfter(*flat)),
             Row::Welcome => Some(RowKey::Welcome),
             Row::Divider(date) => Some(RowKey::Divider(date.clone())),
-            Row::NewDivider => Some(RowKey::NewDivider),
+            Row::NewDivider { mid_group } => Some(RowKey::NewDivider {
+                mid_group: *mid_group,
+            }),
             Row::PostIntro => Some(RowKey::PostIntro),
             Row::PostActions => Some(RowKey::PostActions),
             Row::Spacer => Some(RowKey::Spacer),
@@ -8120,7 +8221,11 @@ impl Root {
         let height = match row {
             Row::SkeletonBefore(flat) | Row::SkeletonAfter(flat) => self.skeleton_row_height(*flat),
             Row::Spacer | Row::PostActions => 40.,
-            Row::Divider(_) | Row::NewDivider | Row::Blocked { .. } => 28.,
+            Row::Divider(_) | Row::Blocked { .. } => 28.,
+            Row::NewDivider { mid_group: false } => 0.,
+            Row::NewDivider { mid_group: true } => {
+                unread::mid_group_divider_height(self.message_group_spacing())
+            }
             Row::Welcome | Row::PostIntro => 120.,
             Row::PluginScheduled(_) => 68.,
             Row::Message { index, head } => self
@@ -8351,11 +8456,13 @@ impl Root {
             .channel
             .filter(|_| has_messages)
             .and_then(|channel| self.stores.windows.get(&channel))
-            .filter(|window| window.has_fetched && !window.error)
+            .filter(|window| window.has_fetched)
             .map_or((false, false), |window| {
+                // Module 891522 `Z = g.hasMoreBefore && null == q`: the top placeholder stays while a page failed,
+                // so scrolling into it asks for the page again.
                 (
                     window.has_more_before && history_cutoff.is_none(),
-                    window.has_more_after,
+                    window.has_more_after && !window.error,
                 )
             });
         let skeleton_lines = if (has_more_before || has_more_after)
@@ -8441,6 +8548,9 @@ impl Root {
         // Not in the pinned client: MessageLogger folds deleted messages (`collapseDeleted`).
         let collapse_deleted = self.message_logger_collapses();
         let mut stretch: [Option<Id>; blocked::FOLDS] = [None; blocked::FOLDS];
+        // Module 730276's builder tests a message against the first message of the group the previous one is in, and
+        // starts a group after anything that is not a message (`ei.l`).
+        let mut group_start: Option<usize> = None;
         // Not in the pinned client: NoBlockedMessages' `filterStream` (`plugin_hooks/no_blocked_messages.rs`).
         let no_blocked = plugin_hooks::no_blocked_messages_on();
         for (index, message) in messages.iter().enumerate() {
@@ -8524,19 +8634,44 @@ impl Root {
                         open
                     }
                 };
+                // Module 891522: the first unread message in a fold puts the unread divider in the fold's content
+                // (`hasUnread`), drawn above the folded row while it is closed and before the message once open,
+                // except for a forum post's first message (`isFirstMessageInForumPost`).
+                if !divided
+                    && divider.is_some_and(|acked| message.id > acked)
+                    && !(in_post && Some(message.id) == self.channel)
+                    && let Some((first, _, _)) = run
+                {
+                    divided = true;
+                    let folded_at = self
+                        .rows
+                        .iter()
+                        .rposition(|row| matches!(row, Row::Blocked { first: known, .. } if *known == first));
+                    match folded_at {
+                        Some(at) if first == message.id || !open => {
+                            self.rows.insert(at, Row::NewDivider { mid_group: true });
+                        }
+                        _ => self.rows.push(Row::NewDivider { mid_group: false }),
+                    }
+                }
                 if open {
                     self.rows.push(Row::Message { index, head: true });
                 }
+                group_start = None;
                 continue;
             }
             run = None;
             stretch = [None; blocked::FOLDS];
-            let mut head = new_day || index == 0 || starts_group(&messages[index - 1], message);
+            let head =
+                new_day || group_start.is_none_or(|start| starts_group(&messages[start], message));
+            if head {
+                group_start = Some(index);
+            }
             if !divided && divider.is_some_and(|acked| message.id > acked) {
-                // The divider starts a new group, as the official list breaks one there.
-                self.rows.push(Row::NewDivider);
+                // Module 891522 reads the previous item before it pushes the unread divider, so the divider does not
+                // break a group: inside one it is its own short row (`.divider_SY_P2T` without `beforeGroup`).
+                self.rows.push(Row::NewDivider { mid_group: !head });
                 divided = true;
-                head = true;
             }
             self.rows.push(Row::Message { index, head });
             if show_post_actions && Some(message.id) == self.channel {
@@ -8545,7 +8680,10 @@ impl Root {
         }
         // NoBlockedMessages / ClientSideBlock: a date or "new" divider left last lost the messages it separated.
         while (no_blocked || self.client_side_block_hides_messages_on(self.guild))
-            && matches!(self.rows.last(), Some(Row::Divider(_) | Row::NewDivider))
+            && matches!(
+                self.rows.last(),
+                Some(Row::Divider(_) | Row::NewDivider { .. })
+            )
         {
             self.rows.pop();
         }
@@ -8618,6 +8756,14 @@ impl Root {
         self.current_dm()
             .and_then(|dm| self.stores.dm_recipient(dm))
             .map(|user| user.id.to_string())
+    }
+
+    /// Harness only: the open channel's message request fails (`LOAD_MESSAGES_FAILURE`).
+    #[cfg(feature = "capture")]
+    pub(crate) fn script_messages_failed(&mut self, cx: &mut Context<Self>) {
+        if let Some(channel) = self.channel {
+            self.update(crate::net::Update::MessagesFailed { channel }, cx);
+        }
     }
 
     fn current_dm(&self) -> Option<&dc_state::PrivateChannel> {
@@ -16380,7 +16526,14 @@ impl Root {
             Row::SkeletonBefore(flat) | Row::SkeletonAfter(flat) => self.skeleton_row(*flat),
             Row::Spacer => div().h(px(40.)).into_any_element(),
             Row::PluginScheduled(item) => self.scheduled_phantom_row(item, cx),
-            Row::NewDivider => self.new_divider(),
+            // `.isUnread_4TfzT5`: where the day changes at the first unread message the date divider itself turns
+            // red and carries the NEW pill.
+            Row::NewDivider { .. }
+                if row_ix > 0 && matches!(self.rows.get(row_ix - 1), Some(Row::Divider(_))) =>
+            {
+                div().into_any_element()
+            }
+            Row::NewDivider { mid_group } => self.new_divider(*mid_group),
             Row::PostIntro => self.forum_post_intro(),
             Row::PostActions => self.forum_post_actions(cx),
             Row::Blocked { first, count, kind } => self.blocked_row(*first, *count, *kind, cx),
@@ -16402,19 +16555,28 @@ impl Root {
                 let width = theme_layout()
                     .and_then(|layout| layout.shell.divider_thickness)
                     .unwrap_or(1.);
-                // Keep the existing row height when widening the date separator.
+                let unread = matches!(self.rows.get(row_ix + 1), Some(Row::NewDivider { .. }));
+                let red = self.new_line_color();
+                // Keep the existing row height when widening the date separator. `margin-inline: 1rem .875rem` sits
+                // inside the scroller's content, which leaves out its 16px scrollbar: 16px in, 30px from the right.
                 div()
-                    .pt(px(25. - width))
+                    .pt(px(jump::DATE_DIVIDER_PADDING - width))
                     .pl(px(16.))
                     .pr(px(30.))
                     .child(
                         div()
+                            .relative()
                             .h(px(width))
                             .when(width > 1., |line| line.rounded(px(width)))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .bg(color("--background-mod-subtle"))
+                            // `.divider_4TfzT5` (`560338`): `border-top: thin solid var(--border-subtle)`, in
+                            // `--divider-color` with `.isUnread_4TfzT5`.
+                            .bg(if unread { red } else { color("--border-subtle") })
+                            .when(unread, |line| {
+                                line.child(Self::new_pill((width - 1.) * 0.5, red))
+                            })
                             .child(
                                 div()
                                     .px(px(4.))
@@ -16422,7 +16584,7 @@ impl Root {
                                     .text_size(px(12.))
                                     .line_height(px(13.))
                                     .font_weight(FontWeight(600.))
-                                    .text_color(color("--text-muted"))
+                                    .text_color(if unread { red } else { color("--text-muted") })
                                     .child(date.clone()),
                             ),
                     )
@@ -20192,6 +20354,7 @@ impl Render for Root {
                 }
             }))
             .capture_any_mouse_up(cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
+                this.note_input(cx);
                 let raw_handled = dc_hotkey::raw_mouse_active()
                     && this.mouse_record_tap.is_some()
                     && this.is_recording_shortcut()
@@ -20213,6 +20376,7 @@ impl Render for Root {
             // A scroll moves the content under a pointer that stays put; Chromium then sends the element a
             // mouseleave and its tooltip closes. gpui only rereads hover on a move, so the tooltip closes here.
             .on_scroll(cx.listener(|this, _: &gpui::ScrollEvent, _, cx| {
+                this.note_input(cx);
                 let mut changed = false;
                 if this.hovered.is_some() && !this.message_hover_locked() {
                     this.hovered = None;
@@ -20264,6 +20428,10 @@ impl Render for Root {
             ))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let keys = &event.keystroke;
+                // `keypress`: a key that types a character.
+                if keys.key_char.is_some() {
+                    this.note_input(cx);
+                }
                 this.confirm_chat_input(window, cx);
                 this.keyboard_sounds_on_key(keys, event.is_held);
                 this.fast_delete_key_down(keys, cx);
@@ -22621,6 +22789,7 @@ pub fn bind_focus(root: &gpui::Entity<Root>, window: &mut Window, cx: &mut App) 
         let initial_active = window.is_window_active();
         motion::set_window_visible(memory_release::window_effectively_visible(window));
         this.notification_focused = initial_active;
+        this.window_blurred = !initial_active;
         this.start_inventory_idle_timer(cx);
         this.notification_runtime.attach(window);
         this.refresh_notification_badge();

@@ -7039,8 +7039,14 @@ impl Root {
             return;
         }
         let latest = self.ack_target_id(channel);
+        // Module 334738 `hS`: a channel's Mark As Read is a `CHANNEL_ACK` without a message, which is not local and
+        // leaves the NEW line where the unread messages started (module 218461); a forum's passes one and rebuilds.
         if self.channel == Some(channel) {
-            self.unread_from = None;
+            if self.current_channel().is_some_and(dc_state::Channel::is_forum) {
+                self.unread_from = None;
+            } else {
+                self.remember_unread_start(channel);
+            }
         }
         if let Some(state) = self.stores.read_states.states.get_mut(&channel) {
             state.manual = false;
