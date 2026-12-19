@@ -1910,6 +1910,8 @@ mod tests {
     #[test]
     fn enter_login_theme_clears_client_theme_and_suspends_overrides() {
         let _guard = HIGH_CONTRAST_TEST_LOCK.lock().unwrap();
+        // The suspension and the client-theme preset are process-wide: no stylesheet test may read colours meanwhile.
+        let _themes = crate::themes::test_theme_lock();
         let token = "--background-base-lower";
         let default_darker = rgba(Theme::Darker.color(token));
 
@@ -2010,6 +2012,8 @@ mod tests {
         use serde_json::json;
 
         let _guard = HIGH_CONTRAST_TEST_LOCK.lock().unwrap();
+        // No stylesheet from another test may change the colours this test compares.
+        let _themes = crate::themes::test_theme_lock();
         let previous_theme = theme();
         let previous_hc = high_contrast_enabled();
 

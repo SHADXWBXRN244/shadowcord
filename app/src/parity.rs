@@ -114,6 +114,13 @@ mod registry {
         let _ = std::fs::write(path, body);
     }
 
+    /// Every probe laid out since [`clear`], in layout order, with the clip mask it was laid out under. A collapsed
+    /// element keeps its bounds but has an empty mask.
+    #[cfg(test)]
+    pub fn probes() -> Vec<(String, [f32; 4], [f32; 4])> {
+        PROBES.with(|probes| probes.borrow().clone())
+    }
+
     /// Every recorded id with its bounds.
     pub fn snapshot() -> Vec<(String, [f32; 4])> {
         disarm();
@@ -142,6 +149,8 @@ mod registry {
 
 #[cfg(feature = "capture")]
 pub use registry::{clear, snapshot, write, write_scene};
+#[cfg(all(feature = "capture", test))]
+pub use registry::probes;
 
 pub trait Parity: ParentElement + Styled + Sized {
     /// Call before `.absolute()`: it makes the element a positioning parent for its probe.

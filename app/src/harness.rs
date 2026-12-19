@@ -1606,6 +1606,38 @@ pub async fn run(
                 });
                 let _ = writeln!(output, "client-theme: {line}");
             }
+            // Capture only: an in-memory QuickCSS file for this run only (never reads or writes storage).
+            ["quick-css", path] => {
+                let line = if *path == "off" {
+                    crate::themes::script_quick_css(None);
+                    "off".to_owned()
+                } else {
+                    match std::fs::read_to_string(path) {
+                        Ok(body) => {
+                            crate::themes::script_quick_css(Some(body));
+                            "applied".to_owned()
+                        }
+                        Err(error) => error.to_string(),
+                    }
+                };
+                root.update(cx, |_, cx| {
+                    cx.refresh_windows();
+                    cx.notify();
+                });
+                let _ = writeln!(output, "quick-css: {line}");
+            }
+            // Capture only: a markdown file as the running version's release notes.
+            ["release-notes", path] => {
+                let line = match std::fs::read_to_string(path) {
+                    Ok(body) => {
+                        crate::updater::script_release_notes(body);
+                        "shown".to_owned()
+                    }
+                    Err(error) => error.to_string(),
+                };
+                root.update(cx, |_, cx| cx.notify());
+                let _ = writeln!(output, "release-notes: {line}");
+            }
             // A preference of the proto settings, read as the account holds it, or changed as its row would.
             ["pref", rest @ ..] => {
                 let line = root.update(cx, |root, cx| {

@@ -337,6 +337,23 @@ fn top_reaction(message: &Message) -> Option<&dc_state::Reaction> {
     message.reactions.iter().rev().max_by_key(|r| r.count)
 }
 
+/// The image key and address of a forum tag's emoji: a custom emoji from the CDN, a unicode one as the web app's
+/// picture of it (`getURL(emojiName)`, module 715434).
+fn forum_tag_emoji(tag: &dc_state::ForumTag) -> Option<(String, String)> {
+    if let Some(id) = tag.emoji_id {
+        return Some((
+            format!("custom:{id}"),
+            format!("https://cdn.discordapp.com/emojis/{id}.webp?size=96"),
+        ));
+    }
+    let name = tag.emoji_name.as_deref().filter(|name| !name.is_empty())?;
+    let file = dc_tokens::emoji_file(name)?;
+    Some((
+        format!("emoji:{name}"),
+        format!("{}/assets/{file}", dc_proto::pin::WEBAPP_ORIGIN),
+    ))
+}
+
 /// The key a reaction's picture is stored under (`emoji:` for unicode, as a message's reactions use).
 fn reaction_image_key(reaction: &dc_state::Reaction) -> String {
     match reaction.emoji_id {
@@ -462,12 +479,12 @@ fn unread_count_text(count: Option<u64>, messages: u64) -> String {
     }
 }
 
-/// The width a label takes at a size and weight, as the text system shapes it.
+/// The width a label takes at a size and weight, as the text system shapes it in the active UI font.
 fn measure_label(window: &mut Window, text: &str, size: f32, weight: f32) -> f32 {
     if text.is_empty() {
         return 0.;
     }
-    let mut font = gpui::font(super::SANS);
+    let mut font = gpui::font(super::ui_font());
     font.weight = FontWeight(weight);
     font.features = super::kerning();
     let run = gpui::TextRun {
@@ -3647,15 +3664,39 @@ impl Root {
         // The label is 70.328125 wide in the capture (`sortDropdownText_BkGrJJ`), the divider 0.796875.
         let sort_label = layout_unit(measure_label(window, "Sort & View", 14., 500.));
         let sort_width = 70. + sort_label;
+        let all_label = if tags.is_empty() {
+            "All".to_owned()
+        } else {
+            tags.len().to_string()
+        };
+        let all_width =
+            (layout_unit(measure_label(window, &all_label, 14., 400.)) + 42.).max(62.);
         let tag_left = sort_width + 16. + DIVIDER_WIDTH + 16.;
-        let tag_limit = row_width - tag_left - 8. - 62.;
+        let tag_limit = (row_width - tag_left - 8. - all_width).max(0.);
         let tag_widths: Vec<f32> = channel
             .available_tags
             .iter()
-            .map(|tag| tag_chip_width(measure_label(window, &tag.name, 14., 600.)))
+            .map(|tag| {
+                // `.emoji_snX-u4 { width: 14px; margin-inline-end: 6px }`.
+                let emoji_w = if forum_tag_emoji(tag).is_some() { 20. } else { 0. };
+                let label_w = measure_label(window, &tag.name, 14., 600.);
+                let exact = tag_chip_width(emoji_w + label_w);
+                // Keep exact Chromium 1/64px widths on the default font with plain text; for custom
+                // fonts or emoji tags round up each child to a whole pixel so nothing clips inside the pill.
+                if emoji_w > 0. || super::ui_font().as_ref() != super::SANS {
+                    exact.max(emoji_w + label_w.ceil() + 26.)
+                } else {
+                    exact
+                }
+            })
             .collect();
         let (_, tags_end) = first_tag_row(&tag_widths, tag_limit);
         let chip_pixels = snapped_chip_widths(tag_left, &tag_widths, tag_limit);
+        let all_left = if tags_end > 0. {
+            tag_left + tags_end + 8.
+        } else {
+            tag_left
+        };
         div()
             .w_full()
             .flex()
@@ -3907,6 +3948,8 @@ impl Root {
                     .child(
                         div()
                             .id("forum-sort")
+                            .parity_with_border("forum-sort", 1.)
+                            .flex_none()
                             .relative()
                             .child(self.anchor_probe("forum-sort-anchor"))
                             // `sortDropdown_BkGrJJ` sits at y 168.5 beside the tag list at y 168 (`pt-forum-bugs-current`).
@@ -3924,15 +3967,19 @@ impl Root {
                             .gap(px(0.))
                             .text_size(px(14.))
                             .text_color(color("--interactive-icon-default"))
-                            .child(icon("forum_sort", 16., "--interactive-icon-default"))
+                            .child(
+                                icon("forum_sort", 16., "--interactive-icon-default").flex_none(),
+                            )
                             .child(
                                 div()
                                     .ml(px(8.))
                                     .mr(px(4.))
-                                    .w(px(sort_label))
+                                    .min_w(px(sort_label))
+                                    .font_weight(FontWeight(500.))
+                                    .whitespace_nowrap()
                                     .child("Sort & View"),
                             )
-                            .child(chevron(view.menu == Some("sort")))
+                            .child(chevron(view.menu == Some("sort")).flex_none())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(v) = this.forums.get_mut(&id) {
                                     v.menu = if v.menu == Some("sort") {
@@ -3963,11 +4010,16 @@ impl Root {
                                 .h(px(32.))
                                 .gap(px(8.))
                                 .overflow_hidden()
-                                .children(channel.available_tags.iter().enumerate().map(
-                                    |(index, tag)| {
+                                .when(tags_end > 0., |list| {
+                                    list.children(channel.available_tags.iter().enumerate().map(
+                                        |(index, tag)| {
                                         let tag_id = tag.id;
+                                        let needs_ellipsis = tag_widths[index] > tag_limit;
                                         div()
                                             .id(SharedString::from(format!("forum-tag-{tag_id}")))
+                                            .when(index == 0, |chip| {
+                                                chip.parity_with_border("forum-tag-first", 1.)
+                                            })
                                             .aria_label(dc_intl::format(
                                                 "iyRTLm",
                                                 &[("tagName", tag.name.as_str().into())],
@@ -3975,7 +4027,6 @@ impl Root {
                                             .flex_none()
                                             .flex()
                                             .items_center()
-                                            .gap(px(4.))
                                             // The chip is its measured label plus 2 x (12 padding + 1 border), as
                                             // `pill_snX-u4` is in Chromium (101.094 for a 75.094 label), painted
                                             // between the pixels its fractional edges round to. gpui rounds an
@@ -3983,8 +4034,6 @@ impl Root {
                                             .w(px(chip_pixels[index]))
                                             .max_w(px(tag_limit.max(0.)))
                                             .overflow_hidden()
-                                            .text_ellipsis()
-                                            .whitespace_nowrap()
                                             .h(px(32.))
                                             .px(px(12.))
                                             .rounded_full()
@@ -4017,10 +4066,33 @@ impl Root {
                                             .text_size(px(14.))
                                             .line_height(px(30.))
                                             .font_weight(FontWeight(600.))
-                                            .children(
-                                                tag.emoji_name.clone().filter(|e| !e.is_empty()),
+                                            // Module 715434 draws the tag's emoji as a picture in a 14px box.
+                                            .children(forum_tag_emoji(tag).map(|(key, url)| {
+                                                let picture = self.images.get(&key).cloned();
+                                                if picture.is_none() {
+                                                    self.images.want(key, url);
+                                                }
+                                                div()
+                                                    .parity("forum-tag-emoji")
+                                                    .flex_none()
+                                                    .size(px(14.))
+                                                    .mr(px(6.))
+                                                    .children(
+                                                        picture.map(|picture| img(picture).size(px(14.))),
+                                                    )
+                                            }))
+                                            // Module 376310: tag label uses `lineClamp: 1` so an over-wide first chip
+                                            // truncates with an ellipsis instead of hard-clipping mid-word.
+                                            .child(
+                                                div()
+                                                    .when(index == 0, |label| {
+                                                        label.parity("forum-tag-first-label")
+                                                    })
+                                                    .min_w_0()
+                                                    .whitespace_nowrap()
+                                                    .when(needs_ellipsis, |label| label.truncate())
+                                                    .child(tag.name.clone()),
                                             )
-                                            .child(tag.name.clone())
                                             .on_mouse_up(
                                                 gpui::MouseButton::Right,
                                                 cx.listener(
@@ -4045,20 +4117,22 @@ impl Root {
                                                 this.reload_forum(id);
                                                 cx.notify();
                                             }))
-                                    },
-                                )),
+                                        },
+                                    ))
+                                }),
                         )
                         .child(
                             div()
                                 .id("forum-all-tags")
+                                .parity_with_border("forum-all-tags", 1.)
                                 // `.tagsButton_BkGrJJ` is absolute, 8px after the last chip of the first row.
                                 .absolute()
                                 .top(px(16.))
-                                .left(px(tag_left + tags_end + 8.))
+                                .left(px(all_left))
                                 .child(self.anchor_probe("forum-tags-anchor"))
                                 .flex_none()
                                 .h(px(32.))
-                                .w(px(62.))
+                                .min_w(px(all_width))
                                 .pl(px(12.))
                                 .pr(px(4.))
                                 .border_1()
@@ -4071,12 +4145,8 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .gap(px(4.))
-                                .child(if tags.is_empty() {
-                                    "All".to_owned()
-                                } else {
-                                    tags.len().to_string()
-                                })
-                                .child(chevron(view.menu == Some("tags")))
+                                .child(div().whitespace_nowrap().child(all_label))
+                                .child(chevron(view.menu == Some("tags")).flex_none())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(v) = this.forums.get_mut(&id) {
                                         v.menu = if v.menu == Some("tags") {
@@ -5533,6 +5603,130 @@ mod tests {
                     view.rows.get(top.item_ix).cloned()
                 });
                 assert_eq!(row_after_delete, Some(ForumRow::Card(next_post)));
+            });
+        }
+
+        #[cfg(feature = "capture")]
+        #[test]
+        fn forum_toolbar_keeps_sort_single_line_and_chips_non_overlapping_with_wide_font() {
+            use gpui::{VisualContext, size};
+            window_test(|app| {
+                let _wide_font = crate::themes::TestQuickCssGuard::install(
+                    r#":root { --font-primary: "Verdana"; }"#,
+                );
+                let (requests, _queue) = request_channel();
+                let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+                let root = app.new(|cx| Root::new(requests, updates, cx));
+                let (mut forum, _) = root.update(app, |root, _| seed_many_forum_posts(root, 4));
+                forum.available_tags = vec![
+                    dc_state::ForumTag {
+                        id: 701,
+                        name: "Done".to_owned(),
+                        moderated: false,
+                        emoji_name: Some("\u{1f7e2}".to_owned()),
+                        emoji_id: None,
+                    },
+                    dc_state::ForumTag {
+                        id: 702,
+                        name: "Very Long Forum Tag Name".to_owned(),
+                        moderated: false,
+                        emoji_name: None,
+                        emoji_id: None,
+                    },
+                ];
+                root.update(app, |root, _| {
+                    root.stores.guilds[0].channels[0] = forum.clone();
+                });
+                let shown = root.clone();
+                let (host, cx) = app.add_window_view(|_, cx| {
+                    cx.observe(&shown, |_, _, cx| cx.notify()).detach();
+                    ForumListHost {
+                        root: shown,
+                        channel: forum.clone(),
+                        split: Some(565.),
+                    }
+                });
+                let win = cx.window_handle();
+                cx.simulate_window_resize(win, size(px(940.), px(500.)));
+                root.update(cx, |root, cx| {
+                    root.viewport = (940., 500.);
+                    cx.notify();
+                });
+                cx.run_until_parked();
+                crate::parity::clear();
+                root.update(cx, |_, cx| cx.notify());
+                cx.run_until_parked();
+                let bounds: std::collections::HashMap<String, [f32; 4]> =
+                    crate::parity::snapshot().into_iter().collect();
+
+                assert_eq!(crate::ui::ui_font().as_ref(), "Verdana");
+                let sort = bounds["forum-sort"];
+                let first_tag = bounds["forum-tag-first"];
+                let all_btn = bounds["forum-all-tags"];
+                // `.emoji_snX-u4 { height: 14px; width: 14px; margin-inline-end: 6px }`.
+                let emoji = bounds["forum-tag-emoji"];
+                let label = bounds["forum-tag-first-label"];
+                assert!(
+                    (emoji[2] - 14.).abs() <= 0.5 && (emoji[3] - 14.).abs() <= 0.5,
+                    "the tag emoji is a 14px picture: {emoji:?}"
+                );
+                assert!(
+                    (label[0] - (emoji[0] + emoji[2]) - 6.).abs() <= 0.5,
+                    "6px between the tag emoji {emoji:?} and its name {label:?}"
+                );
+                assert!(
+                    (sort[3] - 32.).abs() <= 0.5,
+                    "Sort & View pill wrapped or grew vertically under wide font: {sort:?}"
+                );
+                assert!(
+                    first_tag[2] >= 78.,
+                    "emoji tag 'Done' was clipped too narrow under wide font: {first_tag:?}"
+                );
+                assert!(
+                    sort[0] + sort[2] + 30. <= first_tag[0] + 0.5,
+                    "Sort & View {sort:?} overlaps divider or first tag {first_tag:?}"
+                );
+                assert!(
+                    first_tag[0] + first_tag[2] + 7.5 <= all_btn[0] + 0.5,
+                    "first tag {first_tag:?} overlaps All button {all_btn:?}"
+                );
+                assert!(
+                    (all_btn[3] - 32.).abs() <= 0.5 && all_btn[0] + all_btn[2] <= 565.5,
+                    "All button {all_btn:?} wrapped or overflowed 565px forum column"
+                );
+
+                // A first tag wider than the whole tag list is cut to the list with an ellipsis and leaves the
+                // All button where it was.
+                forum.available_tags = vec![dc_state::ForumTag {
+                    id: 703,
+                    name: "A Forum Tag Name Far Too Long For The Toolbar Tag List".to_owned(),
+                    moderated: false,
+                    emoji_name: None,
+                    emoji_id: None,
+                }];
+                root.update(cx, |root, _| {
+                    root.stores.guilds[0].channels[0] = forum.clone();
+                });
+                host.update(cx, |host, cx| {
+                    host.channel = forum.clone();
+                    cx.notify();
+                });
+                cx.run_until_parked();
+                crate::parity::clear();
+                root.update(cx, |_, cx| cx.notify());
+                cx.run_until_parked();
+                let bounds: std::collections::HashMap<String, [f32; 4]> =
+                    crate::parity::snapshot().into_iter().collect();
+                let wide_tag = bounds["forum-tag-first"];
+                let wide_all = bounds["forum-all-tags"];
+                assert!(
+                    wide_tag[2] > 40. && wide_tag[0] + wide_tag[2] + 7.5 <= wide_all[0] + 0.5,
+                    "the over-wide first tag {wide_tag:?} stops before the All button {wide_all:?}"
+                );
+                assert!(
+                    (wide_all[3] - 32.).abs() <= 0.5 && wide_all[0] + wide_all[2] <= 565.5,
+                    "All button {wide_all:?} wrapped or overflowed the forum column next to an over-wide tag"
+                );
             });
         }
     }

@@ -1099,6 +1099,7 @@ impl Root {
             .parity_below("chat-header", 1.)
             .flex_none()
             .h(px(49.))
+            .overflow_hidden()
             .when(super::theme_layout().is_none(), |header| {
                 header
                     .border_b_1()
@@ -1109,9 +1110,11 @@ impl Root {
             .pr(px(8.))
             .flex()
             .items_center()
-            .child(icon("friends_header", 20., "--channels-default"))
+            .child(icon("friends_header", 20., "--channels-default").flex_none())
             .child(
                 div()
+                    .flex_none()
+                    .whitespace_nowrap()
                     .ml(px(6.))
                     .line_height(px(20.))
                     .font_weight(FontWeight(500.))
@@ -1120,6 +1123,7 @@ impl Root {
             )
             .child(
                 div()
+                    .flex_none()
                     .ml(px(12.))
                     .size(px(4.))
                     .rounded(px(super::theme_radii().round_or(2.)))
@@ -1148,6 +1152,8 @@ impl Root {
                 // `addFriend_zrUwGA`: brand fill, or while open a 16% brand tint with brand text.
                 div()
                     .id("friends-add")
+                    .flex_none()
+                    .whitespace_nowrap()
                     .mx(px(8.))
                     .h(px(32.))
                     .px(px(12.))
@@ -1179,10 +1185,10 @@ impl Root {
             )
             .child(div().flex_1())
             // `toolbar_ybUK7Z` (8px in) holding `inviteToolbar_zrUwGA` (8px out): New Group DM, a 32px button.
-            // Module 596339 gives it the "New Group DM" tooltip (`HfOgA/`), below as module 753190 places it; the
-            // icon brightens under the pointer as the other header tools.
-            .child(
+            // `599618.15990d6ab5cceadf.css`: `@media (max-width:940px) { .inviteToolbar_zrUwGA { display: none } }`.
+            .children((self.viewport.0 == 0. || self.viewport.0 > 940.).then(|| {
                 div()
+                    .flex_none()
                     .pl(px(8.))
                     .pr(px(8.))
                     .child(
@@ -1245,8 +1251,8 @@ impl Root {
                                 ),
                             )
                         },
-                    ),
-            )
+                    )
+            }))
     }
 
     /// `addFriendInputWrapper`, measured in `friends/tab-add-friend`: header 30px in, 20px down; the form 8px

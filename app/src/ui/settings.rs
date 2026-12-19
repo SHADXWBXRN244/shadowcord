@@ -1641,7 +1641,15 @@ impl Root {
                         .child(i18n::tr_label(entry.label)),
                 ),
         )
-        .when(new_badge_after, |this| this.child(new_badge()))
+        // `.item_xyJHva { gap: var(--space-sm) }` (55487d7f3604b694) between the label and the badge.
+        .when(new_badge_after, |this| {
+            this.child(
+                div()
+                    .flex_none()
+                    .ml(px(self.ui_density().space_sm()))
+                    .child(new_badge()),
+            )
+        })
         .when(
             self.keyboard_mode() && self.keys.stops.has_focus(&handle),
             |this| this.child(super::keyboard::hollow_ring(8.)),

@@ -586,14 +586,21 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_between()
+                .gap(px(space_xs))
+                .overflow_hidden()
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(icon(icon_name, 18., "--channels-default"))
+                        .child(icon(icon_name, 18., "--channels-default").flex_none())
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
                                 .text_size(px(15.))
                                 .line_height(px(20.))
                                 .font_weight(gpui::FontWeight(500.))
@@ -604,6 +611,7 @@ impl Root {
                 .when_some(badge, |r, count| {
                     r.child(
                         div()
+                            .flex_none()
                             .min_w(px(18.))
                             .h(px(18.))
                             .px(px(5.))

@@ -493,21 +493,22 @@ impl Root {
                             div()
                                 .flex()
                                 .items_center()
+                                .gap(px(4.))
                                 .h(px(18.))
                                 .text_size(px(14.))
                                 .line_height(px(18.))
                                 .font_weight(FontWeight(600.))
                                 .text_color(color("--text-strong"))
-                                .child("Get Started")
-                                .child(div().flex_1())
+                                .child(div().flex_1().min_w_0().truncate().child("Get Started"))
                                 .child(
                                     div()
+                                        .flex_none()
                                         .text_size(px(12.))
                                         .line_height(px(16.))
                                         .font_weight(FontWeight(500.))
                                         .child(format!("{completed} of {total}")),
                                 )
-                                .child(icon("menu_caret_right", 16., "--text-strong")),
+                                .child(icon("menu_caret_right", 16., "--text-strong").flex_none()),
                         )
                         .child(
                             div()
@@ -564,17 +565,23 @@ impl Root {
                         .items_center()
                         .gap(px(space_xs))
                         .on_click(cx.listener(|this, _, _, cx| this.open_guild_guide(cx)))
-                        .child(icon(
-                            "ob_signpost",
-                            20.,
-                            if self.guild_guide_open {
-                                "--text-strong"
-                            } else {
-                                "--channels-default"
-                            },
-                        ))
+                        .child(
+                            icon(
+                                "ob_signpost",
+                                20.,
+                                if self.guild_guide_open {
+                                    "--text-strong"
+                                } else {
+                                    "--channels-default"
+                                },
+                            )
+                            .flex_none(),
+                        )
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
                                 .text_size(px(16.))
                                 .line_height(px(24.))
                                 .font_weight(FontWeight(500.))

@@ -107,7 +107,8 @@ impl Root {
                         .id("channel-members")
                         .h(px(row_h - 2.))
                         .w(px(self.sidebar_row_width() + 8. - space_xs))
-                        .pl(px(space_xs))
+                        .px(px(space_xs))
+                        .overflow_hidden()
                         .rounded(px(8.))
                         .cursor_pointer()
                         .flex()
@@ -117,9 +118,12 @@ impl Root {
                         .when(!selected, |this| {
                             this.hover(|style| style.bg(color("--background-mod-subtle")))
                         })
-                        .child(icon("members_nav", 20., tint))
+                        .child(icon("members_nav", 20., tint).flex_none())
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
                                 .text_size(px(16.))
                                 .line_height(px(24.))
                                 .font_weight(FontWeight(500.))
