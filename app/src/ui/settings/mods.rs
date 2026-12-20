@@ -653,6 +653,51 @@ impl Root {
                     .text_color(color("--text-strong"))
                     .child(super::tester::format_memory_mb(bytes)),
             ));
+            let active_limit = crate::ui::memory_release::memory_limit_mb();
+            let presets = div()
+                .flex()
+                .flex_wrap()
+                .gap(px(6.))
+                .children(
+                    crate::ui::memory_release::MEMORY_LIMIT_PRESETS_MB
+                        .into_iter()
+                        .map(|mb| {
+                            let selected = mb == active_limit;
+                            let (btn_id, label) = match mb {
+                                0 => ("memory-limit-0", if ru { "Авто" } else { "Auto" }),
+                                150 => ("memory-limit-150", if ru { "150 МБ" } else { "150 MB" }),
+                                200 => ("memory-limit-200", if ru { "200 МБ" } else { "200 MB" }),
+                                250 => ("memory-limit-250", if ru { "250 МБ" } else { "250 MB" }),
+                                _ => ("memory-limit-300", if ru { "300 МБ" } else { "300 MB" }),
+                            };
+                            pressable(
+                                btn_id,
+                                label,
+                                if selected {
+                                    ButtonKind::Primary
+                                } else {
+                                    ButtonKind::Secondary
+                                },
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                crate::ui::memory_release::set_memory_limit_mb(mb, this, cx);
+                                cx.notify();
+                            }))
+                        }),
+                );
+            sections.push(row(
+                if ru {
+                    "Целевой лимит памяти"
+                } else {
+                    "Target memory limit"
+                },
+                if ru {
+                    "Мягкое ограничение: при превышении Shadowcord автоматически выгружает фоновые кэши и неактивные изображения, не затрагивая текущий чат и войс."
+                } else {
+                    "Soft target: when exceeded, Shadowcord automatically evicts background caches and inactive images without affecting the current chat or voice call."
+                },
+                presets,
+            ));
         }
         sections.push(divider());
         sections.push(heading(if ru { "Сообщество" } else { "Community" }));

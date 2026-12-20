@@ -1131,6 +1131,153 @@ impl Root {
         );
         crate::power::apply(mode, cx);
     }
+
+    /// Ensures the soft-cap memory watcher runs when a user-selected target limit is enabled.
+    pub(in crate::ui) fn sync_soft_cap_watcher(&mut self, cx: &mut Context<Self>) {
+        if memory_limit_mb() == 0 {
+            SOFT_CAP_WATCHING.store(false, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
+        if SOFT_CAP_WATCHING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(SOFT_CAP_INTERVAL).await;
+                let limit_mb = memory_limit_mb();
+                if limit_mb == 0 {
+                    SOFT_CAP_WATCHING.store(false, std::sync::atomic::Ordering::Relaxed);
+                    break;
+                }
+                let Some(bytes) = crate::mem_report::private_working_set() else {
+                    continue;
+                };
+                let tier = evaluate_soft_cap(bytes, limit_mb);
+                if tier == SoftCapTier::None {
+                    continue;
+                }
+                let alive = this
+                    .update(cx, |root, cx| {
+                        root.apply_soft_cap_tier(tier, cx);
+                    })
+                    .is_ok();
+                if !alive {
+                    SOFT_CAP_WATCHING.store(false, std::sync::atomic::Ordering::Relaxed);
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Runs the appropriate staged eviction when `Private WS` exceeds the soft-cap target.
+    pub(in crate::ui) fn apply_soft_cap_tier(&mut self, tier: SoftCapTier, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let last = SOFT_CAP_LAST_ACTION.with(|c| c.get());
+        if last.is_some_and(|prev| now.duration_since(prev) < SOFT_CAP_COOLDOWN) {
+            return;
+        }
+        SOFT_CAP_LAST_ACTION.with(|c| c.set(Some(now)));
+        match tier {
+            SoftCapTier::None => {}
+            SoftCapTier::Soft => {
+                let protected = self.protected_image_ids();
+                let tracked = super::image_cache::tracked_ids();
+                self.evict_closed_surface_encoded(
+                    super::image_retry::now_ms(),
+                    0,
+                    &protected,
+                    &tracked,
+                );
+                super::name_styles::sweep_idle(cx);
+                crate::themes::release_store_thumbs();
+                dc_media::trim_scratch();
+                crate::sounds::clear_external_cache();
+                crate::heap_trim::wake();
+            }
+            SoftCapTier::Active => {
+                self.release_memory(Reason::Moderate, cx);
+                crate::heap_trim::wake();
+            }
+            SoftCapTier::Protect => {
+                self.release_memory(Reason::Critical, cx);
+                crate::heap_trim::wake();
+            }
+        }
+    }
+}
+
+pub(in crate::ui) const MEMORY_LIMIT_KEY: &str = "shadowcordMemoryLimitMb";
+pub(in crate::ui) const MEMORY_LIMIT_PRESETS_MB: [u64; 5] = [0, 150, 200, 250, 300];
+const SOFT_CAP_INTERVAL: Duration = Duration::from_secs(8);
+const SOFT_CAP_COOLDOWN: Duration = Duration::from_secs(15);
+
+static MEMORY_LIMIT_MB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+static SOFT_CAP_WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+thread_local! {
+    static SOFT_CAP_LAST_ACTION: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::ui) enum SoftCapTier {
+    None,
+    Soft,
+    Active,
+    Protect,
+}
+
+/// Evaluates the soft-cap stage for `bytes` against `limit_mb` (0 = Auto / disabled).
+pub(in crate::ui) fn evaluate_soft_cap(bytes: u64, limit_mb: u64) -> SoftCapTier {
+    if limit_mb == 0 {
+        return SoftCapTier::None;
+    }
+    let limit_bytes = limit_mb.saturating_mul(1024 * 1024);
+    let pct = bytes.saturating_mul(100) / limit_bytes.max(1);
+    if pct >= 115 {
+        SoftCapTier::Protect
+    } else if pct >= 100 {
+        SoftCapTier::Active
+    } else if pct >= 85 {
+        SoftCapTier::Soft
+    } else {
+        SoftCapTier::None
+    }
+}
+
+/// Current target memory soft cap in MiB (`0` = Auto).
+pub(in crate::ui) fn memory_limit_mb() -> u64 {
+    let cached = MEMORY_LIMIT_MB.load(std::sync::atomic::Ordering::Relaxed);
+    if cached != u64::MAX {
+        return cached;
+    }
+    let loaded = crate::storage::get(MEMORY_LIMIT_KEY)
+        .and_then(|v| v.as_u64())
+        .filter(|mb| MEMORY_LIMIT_PRESETS_MB.contains(mb))
+        .unwrap_or(0);
+    MEMORY_LIMIT_MB.store(loaded, std::sync::atomic::Ordering::Relaxed);
+    loaded
+}
+
+/// Persists and applies a new target memory soft cap in MiB (`0` = Auto).
+pub(in crate::ui) fn set_memory_limit_mb(limit_mb: u64, root: &mut Root, cx: &mut Context<Root>) {
+    let sanitized = if MEMORY_LIMIT_PRESETS_MB.contains(&limit_mb) {
+        limit_mb
+    } else {
+        0
+    };
+    MEMORY_LIMIT_MB.store(sanitized, std::sync::atomic::Ordering::Relaxed);
+    crate::storage::set(MEMORY_LIMIT_KEY, serde_json::json!(sanitized));
+    SOFT_CAP_LAST_ACTION.with(|c| c.set(None));
+    if sanitized > 0 {
+        if let Some(bytes) = crate::mem_report::private_working_set() {
+            let tier = evaluate_soft_cap(bytes, sanitized);
+            root.apply_soft_cap_tier(tier, cx);
+        }
+        root.sync_soft_cap_watcher(cx);
+    } else {
+        SOFT_CAP_WATCHING.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// Power mode decision from window focus, visible `AlwaysAnimate` playback, active voice call, real-time media

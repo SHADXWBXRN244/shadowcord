@@ -342,6 +342,7 @@ impl Root {
         window_visible: bool,
         cx: &mut Context<Self>,
     ) {
+        self.sync_soft_cap_watcher(cx);
         if !self.shadowcord_memory_active(window_visible) {
             self.settings_extra.memory.stop();
             return;
