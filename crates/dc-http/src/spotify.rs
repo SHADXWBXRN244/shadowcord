@@ -994,8 +994,14 @@ impl Spotify {
             let mut authorization =
                 HeaderValue::from_str(&bearer).map_err(|_| Error::Credential)?;
             authorization.set_sensitive(true);
-            let url = url::Url::parse_with_params(&format!("{}{path}", self.api), query)
-                .map_err(|_| Error::Transport)?;
+            let base_url = format!("{}{path}", self.api);
+            let url = if query.is_empty() {
+                base_url
+            } else {
+                url::Url::parse_with_params(&base_url, query)
+                    .map_err(|_| Error::Transport)?
+                    .into()
+            };
             let mut request = self
                 .http
                 .request(method.clone(), url.as_str())

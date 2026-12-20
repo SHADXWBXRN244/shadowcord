@@ -141,8 +141,10 @@ mod tests {
             .header("invalid\nheader", "value")
             .build()
             .unwrap_err()
-            .with_url(
-                url::Url::parse("https://u:p@example.invalid/search?q=private#frag").unwrap(),
+            .with_uri(
+                "https://u:p@example.invalid/search?q=private#frag"
+                    .parse()
+                    .unwrap(),
             );
         let safe = error(failed);
         for shown in [format!("{safe}"), format!("{safe:?}")] {
@@ -151,7 +153,7 @@ mod tests {
             assert!(!shown.contains("u:p"), "{shown}");
         }
         assert_eq!(
-            safe.url().map(url::Url::as_str),
+            safe.uri().map(ToString::to_string).as_deref(),
             Some("https://example.invalid/search")
         );
     }

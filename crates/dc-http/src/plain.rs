@@ -59,6 +59,7 @@ fn builder_with_proxy(use_proxy: bool) -> wreq::ClientBuilder {
         .user_agent(user_agent())
         .referer(false)
         .tcp_nodelay(true)
+        .redirect(wreq::redirect::Policy::limited(10))
         .connect_timeout(Duration::from_secs(10));
     if use_proxy {
         let cfg = crate::proxy::get();

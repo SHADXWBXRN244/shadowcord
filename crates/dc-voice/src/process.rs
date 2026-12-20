@@ -1310,8 +1310,9 @@ mod tests {
         }
         assert!(level.confident());
         let mut deep = Deep {
-            send,
+            send: Some(send),
             receive,
+            worker: None,
             ready: Arc::new(AtomicBool::new(true)),
             failed: Arc::new(AtomicBool::new(false)),
             sequence: 0,
