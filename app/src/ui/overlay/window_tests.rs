@@ -1024,3 +1024,153 @@ fn the_text_toast_body_is_the_message_markup() {
         });
     });
 }
+
+/// What the overlay keeps per toast, per invite button and per friend's game goes once nothing reads it: a toast's
+/// measure once it has left, a sent invite once its button is not drawn (`useState` of module 907357 `ts`), and a Now
+/// Playing time once it is older than the 30 minutes `ev` (module 348639) holds back for.
+#[test]
+fn the_overlay_keeps_nothing_for_toasts_invites_and_games_that_are_gone() {
+    window_test(|app| {
+        let (requests, _queue) = request_channel();
+        let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+        let root = app.new(|cx| Root::new(requests, updates, cx));
+        let toast = root.update(app, |root, cx| {
+            root.stores.dispatch(
+                "READY",
+                &serde_json::json!({
+                    "user": {"id": "1", "username": "me"},
+                    "guilds": [{
+                        "id": "10",
+                        "name": "Guild",
+                        "channels": [{"id": "100", "type": 0, "name": "general"}]
+                    }],
+                    "users": [{"id": "2", "username": "alice", "global_name": "Alice"}],
+                    "relationships": [{"id": "2", "type": 1}]
+                }),
+            );
+            root.stores.dispatch(
+                "PRESENCE_UPDATE",
+                &serde_json::json!({
+                    "user": {"id": "2"},
+                    "status": "online",
+                    "activities": [{"name": "Game", "type": 0, "application_id": "77"}],
+                }),
+            );
+            root.overlay_change_layout(|layout| {
+                layout.reset(&mut super::new_widget_id);
+                true
+            });
+            root.script_overlay(&["global", "on"], cx);
+            root.script_overlay(&["game", "on"], cx);
+            root.script_overlay(&["demo"], cx);
+            root.overlay.locked = true;
+            root.overlay.shown = Some((
+                dc_overlay::decision::Rect {
+                    x: 0,
+                    y: 0,
+                    width: 1280,
+                    height: 720,
+                },
+                true,
+            ));
+            text_notice(root, 501, "a message", cx)
+        });
+        let shown = root.clone();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            cx.observe(&shown, |_, _, cx| cx.notify()).detach();
+            Host(shown)
+        });
+        cx.simulate_resize(size(px(1280.), px(720.)));
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        let key = format!("toast-{toast}");
+        let measured = |cx: &mut gpui::VisualTestContext| {
+            root.read_with(cx, |root, _| root.overlay.bounds.borrow().contains_key(&key))
+        };
+        assert!(measured(cx), "the toast is measured");
+
+        // Dismissed, it leaves; its measure stays while it leaves and goes when it is gone.
+        root.update(cx, |root, cx| {
+            let now = root.overlay_now();
+            root.overlay
+                .notices
+                .update_status(toast, dc_overlay::notify::Status::Dismissed, now);
+            cx.notify();
+        });
+        cx.refresh().unwrap();
+        assert!(measured(cx), "the leaving toast keeps its measure");
+        root.update(cx, |root, cx| {
+            for (_, since) in &mut root.overlay.leaving {
+                *since -= dc_overlay::notify::LEAVE_MS;
+            }
+            cx.notify();
+        });
+        cx.refresh().unwrap();
+        assert!(root.read_with(cx, |root, _| root.overlay.leaving.is_empty()));
+        assert!(!measured(cx), "a toast that has left keeps no measure");
+
+        // An invite sent from a friend's row stays while the row is drawn, and goes the frame after it is not.
+        root.update(cx, |root, cx| {
+            assert!(root.overlay_friends_playing("77", 5, true, cx).is_some());
+            let now = root.overlay_now();
+            root.overlay.activity_invite_sent.insert(2, now);
+            cx.notify();
+        });
+        cx.refresh().unwrap();
+        assert!(
+            root.read_with(cx, |root, _| root.overlay.activity_invite_sent.contains_key(&2)),
+            "the invite drawn in the last frame is kept"
+        );
+        root.update(cx, |_, cx| cx.notify());
+        cx.refresh().unwrap();
+        assert!(
+            root.read_with(cx, |root, _| root.overlay.activity_invite_sent.is_empty()),
+            "the invite whose button is gone is forgotten"
+        );
+
+        // A Now Playing time past the 30 minutes goes at the next look; a recent one stays and still holds back.
+        root.update(cx, |root, cx| {
+            let now = chrono::Utc::now().timestamp_millis() as f64;
+            let resend = dc_overlay::nudge::NOW_PLAYING_RESEND_MS;
+            root.overlay
+                .now_playing_sent
+                .insert(("old".to_owned(), 3), now - resend - 60_000.);
+            root.overlay
+                .now_playing_sent
+                .insert(("recent".to_owned(), 4), now - 60_000.);
+            root.overlay_now_playing(cx);
+            let kept: Vec<&(String, dc_state::Id)> = root.overlay.now_playing_sent.keys().collect();
+            assert_eq!(kept, vec![&("recent".to_owned(), 4)]);
+        });
+    });
+}
+
+/// The layout is read from the storage once per change: the frames in between share it, and a write is seen.
+#[test]
+fn the_layout_is_read_again_only_after_the_storage_changes() {
+    window_test(|app| {
+        let (requests, _queue) = request_channel();
+        let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+        let root = app.new(|cx| Root::new(requests, updates, cx));
+        root.update(app, |root, _| {
+            root.overlay_change_layout(|layout| {
+                layout.reset(&mut super::new_widget_id);
+                true
+            });
+            let store = dc_overlay::layout::STORE;
+            let generation = crate::storage::generation(store);
+            let first = root.overlay_layout();
+            let again = root.overlay_layout();
+            // Tests running alongside share the storage: only a layout nobody wrote in between is the same read.
+            if crate::storage::generation(store) == generation {
+                assert!(std::rc::Rc::ptr_eq(&first, &again), "an unchanged layout is not read again");
+            }
+            // A key no reader looks at, so the tests running alongside see the same layout.
+            let mut marked = first.to_json();
+            marked["layoutCacheTest"] = serde_json::Value::from(crate::storage::generation(store));
+            crate::storage::set(store, marked);
+            let read = root.overlay_layout();
+            assert!(!std::rc::Rc::ptr_eq(&first, &read), "a layout written to the storage is read again");
+        });
+    });
+}

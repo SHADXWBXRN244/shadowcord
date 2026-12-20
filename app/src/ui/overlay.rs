@@ -476,6 +476,10 @@ pub(super) struct Overlay {
     pub(super) bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// The click zones painted in the last frame.
     zone_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    /// The layout as last read, with the generation of its key then: a frame reads it without a copy.
+    layout_cache: RefCell<Option<(u64, Rc<Layout>)>>,
+    /// The friends whose invite button (module 907357 `ts`) was drawn in the frame being built.
+    pub(super) invite_rows: RefCell<std::collections::HashSet<Id>>,
     /// Live video sources painted in the overlay window's last frame.
     pub(super) video_keys: RefCell<Vec<super::video_tiles::Key>>,
     pub(super) notices: Queue<Toast>,
@@ -542,9 +546,11 @@ pub(super) struct Overlay {
     /// Module 911024 (`eM`): Shift+click crash notice toggles the monospace stack trace box.
     pub(super) crash_show_trace: bool,
     pub(super) crash_trace: Option<String>,
-    /// Module 907357 (`ts` invite button): timestamp (ms) when a play invite was sent to a user.
+    /// Module 907357 (`ts` invite button): timestamp (ms) when a play invite was sent to a user. Its `useState` goes
+    /// with the button, so an entry goes once the friend's button is not drawn.
     pub(super) activity_invite_sent: HashMap<Id, f64>,
-    /// `ey` of module 348639: when each friend's Now Playing toast was last sent or held back, per game.
+    /// `ey` of module 348639: when each friend's Now Playing toast was last sent or held back, per game. An entry
+    /// older than `NOW_PLAYING_RESEND_MS` decides nothing (`ev` sends as for none), so it goes.
     pub(super) now_playing_sent: HashMap<(String, Id), f64>,
     pub(super) now_playing_checked: f64,
     /// The Go Live and activity invite modals opened from a toast are drawn in the overlay while it is unlocked.
@@ -584,6 +590,8 @@ impl Default for Overlay {
             drag: None,
             bounds: Rc::default(),
             zone_bounds: Rc::default(),
+            layout_cache: RefCell::default(),
+            invite_rows: RefCell::default(),
             notices: Queue::default(),
             tick_at: None,
             mounted: None,
@@ -696,9 +704,12 @@ impl Root {
 
     /// `OverlayStoreV2` for the signed-in account (the defaults when it holds nothing).
     pub(in crate::ui) fn overlay_settings(&self) -> OverlaySettings {
-        let stored = crate::storage::get(store::OVERLAY_STORE).unwrap_or(Value::Null);
         self.overlay_user()
-            .map(|user| store::settings_for(&stored, &user))
+            .map(|user| {
+                crate::storage::read(store::OVERLAY_STORE, |stored| {
+                    store::settings_for(stored, &user)
+                })
+            })
             .unwrap_or_default()
     }
 
@@ -715,11 +726,20 @@ impl Root {
 
     /// `OverlayStore6`.
     pub(in crate::ui) fn overlay_global(&self) -> decision::Global {
-        store::enabled(&crate::storage::get(store::ENABLED_STORE).unwrap_or(Value::Null))
+        crate::storage::read(store::ENABLED_STORE, store::enabled)
     }
 
-    pub(in crate::ui) fn overlay_layout(&self) -> Layout {
-        Layout::from_json(&crate::storage::get(layout::STORE).unwrap_or(Value::Null))
+    /// `LayoutStore`, read again only after the storage changed.
+    pub(in crate::ui) fn overlay_layout(&self) -> Rc<Layout> {
+        let generation = crate::storage::generation(layout::STORE);
+        if let Some((read_at, layout)) = &*self.overlay.layout_cache.borrow()
+            && *read_at == generation
+        {
+            return layout.clone();
+        }
+        let layout = Rc::new(crate::storage::read(layout::STORE, Layout::from_json));
+        *self.overlay.layout_cache.borrow_mut() = Some((generation, layout.clone()));
+        layout
     }
 
     pub(in crate::ui) fn save_overlay_layout(&mut self, layout: &Layout) {
@@ -728,17 +748,16 @@ impl Root {
 
     /// A `LayoutStore` action on the overlay's layout, stored when it changed something.
     pub(super) fn overlay_change_layout(&mut self, change: impl FnOnce(&mut Layout) -> bool) {
-        let mut layout = self.overlay_layout();
+        let mut layout = Layout::clone(&self.overlay_layout());
         if change(&mut layout) {
             self.save_overlay_layout(&layout);
         }
     }
 
     pub(in crate::ui) fn overlay_notification_disabled(&self, setting: &str) -> bool {
-        store::notification_disabled(
-            &crate::storage::get(store::SETTINGS_STORE).unwrap_or(Value::Null),
-            setting,
-        )
+        crate::storage::read(store::SETTINGS_STORE, |stored| {
+            store::notification_disabled(stored, setting)
+        })
     }
 
     pub(in crate::ui) fn set_overlay_notification_disabled(
@@ -1424,7 +1443,7 @@ impl Root {
     /// The overlay came up over a game (module 427830 `tf`): the layout exists at version 4 (module 237984), the
     /// cursor follower starts, and a second later the welcome nudge (`overlayMounted`, `OVERLAY_MOUNTED`).
     fn overlay_mounted(&mut self, cx: &mut Context<Self>) {
-        let mut layout = self.overlay_layout();
+        let mut layout = Layout::clone(&self.overlay_layout());
         let before = layout.to_json();
         layout.ensure(&mut new_widget_id);
         if layout.to_json() != before {
@@ -2378,6 +2397,10 @@ impl Root {
     /// minutes and is not in this account's voice channel raises "{username} started playing {gameName}", at most
     /// once per 30 minutes for each friend and game.
     pub(in crate::ui) fn overlay_now_playing(&mut self, cx: &mut Context<Self>) {
+        let now = chrono::Utc::now().timestamp_millis() as f64;
+        self.overlay
+            .now_playing_sent
+            .retain(|_, at| now - *at <= nudge::NOW_PLAYING_RESEND_MS);
         if self.overlay.shown.is_none() || self.overlay_notification_disabled(store::NOW_PLAYING) {
             return;
         }
@@ -2405,7 +2428,6 @@ impl Root {
             .into_iter()
             .filter_map(|game| game.id)
             .collect();
-        let now = chrono::Utc::now().timestamp_millis() as f64;
         let friends: Vec<Id> = self
             .stores
             .relationships
@@ -4067,6 +4089,11 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // An invite button not drawn in the last frame is gone, and its state with it.
+        let invite_rows = std::mem::take(self.overlay.invite_rows.get_mut());
+        self.overlay
+            .activity_invite_sent
+            .retain(|user, _| invite_rows.contains(user));
         // The game's client area the window was placed over is the overlay's size (`windowSize`), whatever the
         // window reported last.
         let scale = self.overlay.scale.max(0.1);

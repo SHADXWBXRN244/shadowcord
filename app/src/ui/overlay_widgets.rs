@@ -1395,6 +1395,7 @@ impl Root {
         } else {
             dc_intl::t("XHxDIV")
         };
+        self.overlay.invite_rows.borrow_mut().insert(user);
         let sent_at = self.overlay.activity_invite_sent.get(&user).copied();
         let now = self.overlay_now();
         let invite_icon = match sent_at {
@@ -1614,6 +1615,15 @@ impl Root {
         let ids: Vec<u64> = listed.iter().map(|(_, id, _)| *id).collect();
         let previous = std::mem::take(&mut self.overlay.toasts_drawn);
         update_leaving(&previous, &ids, &mut self.overlay.leaving, now);
+        // A toast's measure goes with it: neither queued nor leaving, nothing reads it again.
+        self.overlay.bounds.borrow_mut().retain(|key, _| {
+            key.strip_prefix("toast-")
+                .and_then(|id| id.parse::<u64>().ok())
+                .is_none_or(|id| {
+                    self.overlay.notices.entries().iter().any(|entry| entry.id == id)
+                        || self.overlay.leaving.iter().any(|(gone, _)| gone.id == id)
+                })
+        });
         self.overlay.toasts_drawn = listed
             .iter()
             .zip(&laid.slots)

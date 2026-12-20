@@ -101,6 +101,8 @@ mod desktop_tabs;
 #[cfg(feature = "capture")]
 mod crawl_reset;
 mod create_channel;
+#[cfg(feature = "capture")]
+mod crowd_fixture;
 mod dangerous_link;
 #[cfg(windows)]
 pub(crate) mod render_health;
@@ -12277,8 +12279,14 @@ impl Root {
                                     extra_h += strip_h;
                                 }
                             } else {
-                                let members = self.voice_members(guild.id, row.id, cx);
-                                extra_h += 32. * (members.len() as f32);
+                                // The rows start under the channel's own: `y` is past it here.
+                                let (members, members_h) = self.voice_member_rows(
+                                    guild.id,
+                                    row.id,
+                                    near.map(|(from, to)| (from - y, to - y)),
+                                    cx,
+                                );
+                                extra_h += members_h;
                                 children.extend(members);
                             }
                             let activity_rows = self.voice_activity_rows(row.id, cx);

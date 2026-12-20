@@ -821,6 +821,13 @@ pub(super) fn grid_layout(count: usize, width: f32, height: f32) -> GridLayout {
     }
 }
 
+/// The rows of `layout` that reach into a grid `height` high, and one more in case the view is a few pixels taller.
+fn grid_rows_in_view(layout: GridLayout, height: f32) -> usize {
+    let pitch = layout.tile_height + TILE_GAP;
+    let reaching = ((height - layout.pad_top) / pitch).ceil().max(0.) as usize;
+    (reaching + 1).min(layout.rows)
+}
+
 /// What a tile shows behind its name.
 #[derive(Clone, Copy)]
 pub(super) enum TileMedia {
@@ -2326,14 +2333,34 @@ impl Root {
             if card {
                 self.request_image(ART_URL.to_owned(), ART_URL.to_owned());
             }
+            // The grid does not scroll: the rows that start below the view are clipped whole, so their tiles are not
+            // built (nor their pictures asked for).
+            let shown = layout.columns * grid_rows_in_view(layout, height);
             let mut tiles: Vec<AnyElement> = people
                 .iter()
+                .take(shown)
                 .map(|person| self.tile(person, layout, false, false, cx))
                 .collect();
-            for inst in &channel_activities {
+            // As in a list that unmounts them, the camera tiles not drawn stop waiting for a picture. A camera that went
+            // off also drops an error it reached, drawn or not (module 803301 on RTC_CONNECTION_VIDEO).
+            let now = std::time::Instant::now();
+            for person in people.iter().skip(shown) {
+                if person.tile.kind == TileKind::User {
+                    let mut ready = self.video_ready.borrow_mut();
+                    if video_tiles::shows_video(&person.tile) {
+                        ready.unseen(person.user.id);
+                    } else {
+                        ready.observe(person.user.id, false, now);
+                    }
+                }
+            }
+            for inst in channel_activities
+                .iter()
+                .take(shown.saturating_sub(tiles.len()))
+            {
                 tiles.push(self.activity_grid_tile(inst, guild, channel, layout, cx));
             }
-            if card {
+            if card && tiles.len() < shown {
                 tiles.push(self.voice_invite_card(layout, cx));
             }
             let mut rows = Vec::new();
@@ -2958,6 +2985,7 @@ impl Root {
         .flatten();
         div()
             .id(SharedString::from(format!("{tag}-{user_id}")))
+            .debug_selector(move || format!("{tag}-{user_id}"))
             .group(group)
             .relative()
             .flex_none()
@@ -6502,6 +6530,25 @@ mod tests {
         }
         // A bigger window never makes the tiles smaller.
         assert!(grid_layout(4, 1225., 868.).tile_width >= grid_layout(4, 905., 688.).tile_width);
+    }
+
+    #[test]
+    fn the_grid_builds_the_rows_that_reach_into_the_view() {
+        let (width, height) = (1225., 868.);
+        let layout = grid_layout(300, width, height);
+        let built = grid_rows_in_view(layout, height);
+        let top = |row: usize| layout.pad_top + row as f32 * (layout.tile_height + TILE_GAP);
+        for row in 0..layout.rows {
+            assert!(top(row) >= height || row < built, "row {row} is in view");
+        }
+        assert!(
+            built * layout.columns < 60,
+            "{built} rows of {}",
+            layout.columns
+        );
+        // A grid that fits builds every row.
+        let fits = grid_layout(9, width, height);
+        assert_eq!(grid_rows_in_view(fits, height), fits.rows);
     }
 
     #[test]

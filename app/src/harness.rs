@@ -1232,6 +1232,11 @@ pub async fn run(
                 let line = root.update(cx, |root, cx| root.script_callsim(rest, cx));
                 let _ = writeln!(output, "callsim: {line}");
             }
+            // `crowd ...`: a crowded voice server made of gateway dispatches (`ui::crowd_fixture`).
+            ["crowd", rest @ ..] => {
+                let line = root.update(cx, |root, cx| root.script_crowd(rest, cx));
+                let _ = writeln!(output, "crowd: {line}");
+            }
             ["games", "demo"] => {
                 root.update(cx, |root, cx| root.script_games_demo(cx));
             }
