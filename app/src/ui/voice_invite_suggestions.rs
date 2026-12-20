@@ -1121,7 +1121,7 @@ impl Root {
         {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{CREATE_KEY_PREFIX}{channel}")),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/channels/{channel}/invites"),
                 body: Some(json!({})),
             });

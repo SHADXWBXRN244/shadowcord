@@ -641,7 +641,7 @@ impl Root {
             .dispatch("GIFT_CODE_RESOLVE", &serde_json::json!({"code": code}));
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{GIFT_ROUTE_KEY}{code}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!(
                 "/entitlements/gift-codes/{code}?with_application=true&with_subscription_plan=true"
             ),

@@ -69,7 +69,7 @@ pub(crate) fn report_false_positive_request(
 ) -> Request {
     Request::Rest {
         key: Some(SENSITIVE_REPORT_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/attachments/report-false-positive".to_owned(),
         body: Some(json!({
             "channel_id": channel_id.to_string(),
@@ -89,7 +89,7 @@ pub(crate) fn sender_report_false_positive_request(
 ) -> Request {
     Request::Rest {
         key: Some(SENSITIVE_REPORT_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/attachments/sender-report-false-positive".to_owned(),
         body: Some(json!({
             "channel_id": channel_id.to_string(),

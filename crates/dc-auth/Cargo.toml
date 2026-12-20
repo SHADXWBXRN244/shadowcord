@@ -12,7 +12,6 @@ dc-proto.workspace = true
 futures-util.workspace = true
 qrcode = { version = "0.14", default-features = false }
 rand.workspace = true
-reqwest.workspace = true
 wreq.workspace = true
 rsa = { version = "0.9", default-features = false, features = ["std", "sha2"] }
 rsa_rand = { package = "rand_core", version = "0.6", features = ["getrandom"] }

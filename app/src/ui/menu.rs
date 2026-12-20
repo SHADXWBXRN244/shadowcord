@@ -1965,7 +1965,7 @@ impl Root {
         );
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route,
             body: None,
         });

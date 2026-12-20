@@ -7,7 +7,7 @@
 
 use crate::Client;
 use futures_util::{SinkExt, StreamExt};
-use reqwest::{Method, Response, StatusCode, header::HeaderValue};
+use wreq::{Method, Response, StatusCode, header::HeaderValue};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -332,7 +332,7 @@ impl ClockSkew {
     }
 }
 
-fn header_date_ms(headers: &reqwest::header::HeaderMap) -> Option<i64> {
+fn header_date_ms(headers: &wreq::header::HeaderMap) -> Option<i64> {
     headers
         .get("date")
         .and_then(|value| value.to_str().ok())
@@ -439,7 +439,7 @@ struct AuthState {
 
 pub struct Spotify {
     discord: Arc<Client>,
-    http: reqwest::Client,
+    http: wreq::Client,
     account: String,
     auth: Arc<tokio::sync::Mutex<AuthState>>,
     rate_limit_until: Arc<AtomicU64>,
@@ -520,7 +520,7 @@ pub async fn connected_accounts(discord: &Client) -> Result<Vec<LinkedAccount>, 
     .map_err(|_| Error::Transport)?
 }
 
-async fn bounded(mut response: Response, limit: usize) -> Result<Zeroizing<Vec<u8>>, Error> {
+async fn bounded(response: Response, limit: usize) -> Result<Zeroizing<Vec<u8>>, Error> {
     if response
         .content_length()
         .is_some_and(|length| length > limit as u64)
@@ -528,7 +528,9 @@ async fn bounded(mut response: Response, limit: usize) -> Result<Zeroizing<Vec<u
         return Err(Error::Capacity);
     }
     let mut bytes = Zeroizing::new(Vec::new());
-    while let Some(chunk) = response.chunk().await.map_err(|_| Error::Transport)? {
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| Error::Transport)?;
         if chunk.len() > limit.saturating_sub(bytes.len()) {
             return Err(Error::Capacity);
         }
@@ -537,9 +539,10 @@ async fn bounded(mut response: Response, limit: usize) -> Result<Zeroizing<Vec<u
     Ok(bytes)
 }
 
-async fn bounded_prefix(mut response: Response, limit: usize) -> Zeroizing<Vec<u8>> {
+async fn bounded_prefix(response: Response, limit: usize) -> Zeroizing<Vec<u8>> {
     let mut bytes = Zeroizing::new(Vec::new());
-    while let Ok(Some(chunk)) = response.chunk().await {
+    let mut stream = response.bytes_stream();
+    while let Some(Ok(chunk)) = stream.next().await {
         let remaining = limit.saturating_sub(bytes.len());
         if remaining == 0 {
             break;
@@ -577,7 +580,7 @@ async fn bounded_discord(
 }
 
 /// Parses `Retry-After` (numeric seconds or RFC 2822 HTTP-date) clamped to `[250ms, 300s]`.
-fn retry_after(headers: &reqwest::header::HeaderMap, now_utc_ms: i64) -> Duration {
+fn retry_after(headers: &wreq::header::HeaderMap, now_utc_ms: i64) -> Duration {
     let Some(raw) = headers
         .get("retry-after")
         .and_then(|header| header.to_str().ok())
@@ -636,11 +639,10 @@ impl Spotify {
         })
     }
 
-    fn http_client(https_only: bool) -> Result<reqwest::Client, Error> {
+    fn http_client(https_only: bool) -> Result<wreq::Client, Error> {
         crate::plain::builder()
             .https_only(https_only)
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
+            .redirect(wreq::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .timeout(TIMEOUT)
             .build()
@@ -730,7 +732,7 @@ impl Spotify {
 
     fn observe_discord_clock(
         &self,
-        headers: &reqwest::header::HeaderMap,
+        headers: &wreq::header::HeaderMap,
         t0_utc: i64,
         t0_mono: Instant,
         t1_utc: i64,
@@ -753,7 +755,7 @@ impl Spotify {
 
     fn observe_spotify_clock(
         &self,
-        headers: &reqwest::header::HeaderMap,
+        headers: &wreq::header::HeaderMap,
         t0_utc: i64,
         t0_mono: Instant,
         t1_utc: i64,
@@ -992,11 +994,12 @@ impl Spotify {
             let mut authorization =
                 HeaderValue::from_str(&bearer).map_err(|_| Error::Credential)?;
             authorization.set_sensitive(true);
+            let url = url::Url::parse_with_params(&format!("{}{path}", self.api), query)
+                .map_err(|_| Error::Transport)?;
             let mut request = self
                 .http
-                .request(method.clone(), format!("{}{path}", self.api))
-                .header(reqwest::header::AUTHORIZATION, authorization)
-                .query(query);
+                .request(method.clone(), url.as_str())
+                .header(wreq::header::AUTHORIZATION, authorization);
             if let Some(body) = body {
                 request = request.json(body);
             }
@@ -1499,7 +1502,7 @@ mod tests {
 
     #[test]
     fn retry_after_clamps_numeric_and_parses_http_date() {
-        let mut headers = reqwest::header::HeaderMap::new();
+        let mut headers = wreq::header::HeaderMap::new();
         headers.insert("retry-after", HeaderValue::from_static("0.01"));
         assert_eq!(retry_after(&headers, 0), MIN_RETRY_AFTER);
 

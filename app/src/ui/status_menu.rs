@@ -409,7 +409,7 @@ impl Root {
                 .requests
                 .send(Request::Rest {
                     key,
-                    method: reqwest::Method::PATCH,
+                    method: wreq::Method::PATCH,
                     route: SETTINGS_PROTO_ROUTE.to_owned(),
                     body: Some(settings_proto_body(&patch)),
                 })
@@ -2580,7 +2580,7 @@ mod tests {
                             Request::Rest { key: Some(key), method, route, body: Some(body) }
                                 if key == format!("focus-mode:{first}") => {
                                     assert_eq!(route, SETTINGS_PROTO_ROUTE);
-                                    assert_eq!(method, reqwest::Method::PATCH);
+                                    assert_eq!(method, wreq::Method::PATCH);
                                     Some(dc_proto::settings::decode(body["settings"].as_str().unwrap()))
                                 }
                             _ => None,

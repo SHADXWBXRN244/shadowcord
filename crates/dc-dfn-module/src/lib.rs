@@ -8,7 +8,6 @@ use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::slice;
 
-use deep_filter as df;
 use df::tract::{DfParams, DfTract, RuntimeParams};
 
 const DFN_ABI_VERSION: u32 = 1;

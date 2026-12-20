@@ -119,7 +119,7 @@ pub(crate) struct ConjureActionsState {
 pub(crate) fn delete_project_request(project_id: &str) -> Request {
     Request::Rest {
         key: Some(CONJURE_DELETE_KEY.to_owned()),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/conjure/projects/{project_id}"),
         body: None,
     }
@@ -129,7 +129,7 @@ pub(crate) fn delete_project_request(project_id: &str) -> Request {
 pub(crate) fn unpublish_project_request(project_id: &str, remove_bot: bool) -> Request {
     Request::Rest {
         key: Some(CONJURE_UNPUBLISH_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/conjure/projects/{project_id}/unpublish"),
         body: Some(json!({ "also_remove_preview_bot": remove_bot })),
     }
@@ -1536,7 +1536,7 @@ pub(crate) const CONJURE_WS_TICKET_KEY: &str = "conjure:ws-ticket";
 pub(crate) fn conjure_ws_ticket_request(project_id: &str) -> Request {
     Request::Rest {
         key: Some(CONJURE_WS_TICKET_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/conjure/projects/{project_id}/ws-ticket"),
         body: Some(json!({})),
     }

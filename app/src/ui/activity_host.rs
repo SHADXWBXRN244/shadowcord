@@ -1165,7 +1165,7 @@ impl Root {
                 };
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{ACTIVITY_PREFIX}ask:{nonce}")),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/applications/{app}/proxy-tickets"),
                     body: Some(super::activity_launch::ticket_body(channel)),
                 });

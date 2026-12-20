@@ -99,7 +99,7 @@ pub(crate) fn patch_discoverable_content_request(
     };
     Request::Rest {
         key: Some(DISCOVERABLE_PATCH_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/guilds/{guild_id}/discoverable-content"),
         body: Some(json!({
             "channel_summaries": { "enabled": summaries_enabled, "channels": to_arr(summary_channels) },
@@ -112,7 +112,7 @@ pub(crate) fn patch_discoverable_content_request(
 pub(crate) fn remove_summary_request(guild_id: Id, summary_id: &str, channel_id: Id) -> Request {
     Request::Rest {
         key: Some(SUMMARIES_REMOVE_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild_id}/discoverable-content/summaries/{summary_id}/remove"),
         body: Some(json!({ "channel_id": channel_id.to_string() })),
     }

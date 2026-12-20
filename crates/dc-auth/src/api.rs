@@ -10,8 +10,8 @@ use base64::engine::general_purpose::STANDARD;
 use dc_proto::identity::Identity;
 use dc_proto::pin;
 use dc_proto::secrets::Token;
-use reqwest::Method;
-use reqwest::header::HeaderMap;
+use wreq::Method;
+use wreq::header::HeaderMap;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use tokio::sync::Mutex;
@@ -365,12 +365,12 @@ impl AuthApi {
             .header("x-super-properties", &identity.super_properties)
             .header("referer", format!("{}{LOGIN_PAGE}", self.page));
         if let Some(fingerprint) = &identity.fingerprint
-            && let Ok(value) = reqwest::header::HeaderValue::from_str(fingerprint)
+            && let Ok(value) = wreq::header::HeaderValue::from_str(fingerprint)
         {
             request = request.header("x-fingerprint", value);
         }
         if let Some(installation) = &identity.installation_id
-            && let Ok(value) = reqwest::header::HeaderValue::from_str(installation)
+            && let Ok(value) = wreq::header::HeaderValue::from_str(installation)
         {
             request = request.header("x-installation-id", value);
         }
@@ -543,8 +543,8 @@ impl AuthApi {
         let mut headers = HeaderMap::new();
         let mut put = |name: &'static str, value: &str| {
             if let (Ok(name), Ok(value)) = (
-                reqwest::header::HeaderName::from_bytes(name.as_bytes()),
-                reqwest::header::HeaderValue::from_str(value),
+                wreq::header::HeaderName::from_bytes(name.as_bytes()),
+                wreq::header::HeaderValue::from_str(value),
             ) {
                 headers.insert(name, value);
             }

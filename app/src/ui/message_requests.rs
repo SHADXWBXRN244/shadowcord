@@ -98,7 +98,7 @@ fn roll_height(has_mutual: bool) -> f32 {
 /// A REST call that is built here and sent by `Root::mr_send`: method, route and body.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Call {
-    pub method: reqwest::Method,
+    pub method: wreq::Method,
     pub route: String,
     pub body: Option<Value>,
 }
@@ -106,7 +106,7 @@ pub(super) struct Call {
 /// `RK`: `PUT /channels/<id>/recipients/@me` with `consent_status` ACCEPTED (2, module 961523).
 pub(super) fn accept_call(channel: Id) -> Call {
     Call {
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/channels/{channel}/recipients/@me"),
         body: Some(json!({"consent_status": 2})),
     }
@@ -115,7 +115,7 @@ pub(super) fn accept_call(channel: Id) -> Call {
 /// `UK`: `DELETE /channels/<id>/recipients/@me`.
 pub(super) fn reject_call(channel: Id) -> Call {
     Call {
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/channels/{channel}/recipients/@me"),
         body: None,
     }
@@ -126,7 +126,7 @@ pub(super) fn reject_all_calls(channels: &[Id]) -> Vec<Call> {
     channels
         .chunks(50)
         .map(|chunk| Call {
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: "/channels/recipients/@me/batch-reject".to_owned(),
             body: Some(json!({
                 "channel_ids": chunk.iter().map(ToString::to_string).collect::<Vec<_>>()
@@ -424,7 +424,7 @@ impl Root {
                 .join(",");
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{KEY_PREFIX}supplemental:{joined}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: supplemental_route(chunk),
                 body: None,
             });
@@ -1545,7 +1545,7 @@ mod tests {
     #[test]
     fn accept_puts_consent_status_accepted() {
         let call = accept_call(42);
-        assert_eq!(call.method, reqwest::Method::PUT);
+        assert_eq!(call.method, wreq::Method::PUT);
         assert_eq!(call.route, "/channels/42/recipients/@me");
         assert_eq!(call.body, Some(json!({"consent_status": 2})));
     }
@@ -1553,7 +1553,7 @@ mod tests {
     #[test]
     fn ignore_deletes_the_recipient_without_a_body() {
         let call = reject_call(42);
-        assert_eq!(call.method, reqwest::Method::DELETE);
+        assert_eq!(call.method, wreq::Method::DELETE);
         assert_eq!(call.route, "/channels/42/recipients/@me");
         assert_eq!(call.body, None);
     }
@@ -1564,7 +1564,7 @@ mod tests {
         let calls = reject_all_calls(&ids);
         assert_eq!(calls.len(), 3);
         for call in &calls {
-            assert_eq!(call.method, reqwest::Method::PUT);
+            assert_eq!(call.method, wreq::Method::PUT);
             assert_eq!(call.route, "/channels/recipients/@me/batch-reject");
         }
         assert_eq!(

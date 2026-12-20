@@ -48,7 +48,7 @@ pub(crate) struct IncodeAgeVerificationState {
 pub(crate) fn incode_start_verification_request(method: IncodeMethod) -> Request {
     Request::Rest {
         key: Some(format!("incode:verify:{}", method as u8)),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/age-verification/verify".to_owned(),
         body: Some(json!({
             "method": method as u8,
@@ -61,7 +61,7 @@ pub(crate) fn incode_start_verification_request(method: IncodeMethod) -> Request
 pub(crate) fn incode_register_interview_request(interview_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("incode:interview:{interview_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/age-verification/incode/interview".to_owned(),
         body: Some(json!({ "interview_id": interview_id })),
     }
@@ -71,7 +71,7 @@ pub(crate) fn incode_register_interview_request(interview_id: &str) -> Request {
 pub(crate) fn incode_fallback_session_request(previous_interview_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("incode:fallback:{previous_interview_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/age-verification/incode/session".to_owned(),
         body: Some(json!({ "previous_interview_id": previous_interview_id })),
     }
@@ -158,7 +158,7 @@ pub(crate) fn initiate_age_verification_request(method: Option<&str>) -> Request
     }
     Request::Rest {
         key: Some("age-verification:verify".to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/age-verification/verify".to_owned(),
         body: Some(body),
     }
@@ -209,7 +209,7 @@ pub(crate) const AGE_VERIFY_RETRY_GRAPHIC: &str = "https://cdn.discordapp.com/as
 pub(crate) fn reset_age_verification_request() -> Request {
     Request::Rest {
         key: Some("age-verification:reset".to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/age-verification/reset".to_owned(),
         body: None,
     }

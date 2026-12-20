@@ -24,7 +24,7 @@ impl Root {
     pub(super) fn create_role(&mut self, guild: Id) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{ROLE_CREATED_PREFIX}{guild}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/roles"),
             body: Some(serde_json::json!({
                 "name": "new role",

@@ -28,10 +28,10 @@ pub(super) struct ProviderPlayer {
 
 /// `x7`: the provider's player address with its parameters.
 pub(super) fn player_url(url: &str, provider: &str) -> String {
-    let Ok(mut parsed) = reqwest::Url::parse(url) else {
+    let Ok(mut parsed) = url::Url::parse(url) else {
         return String::new();
     };
-    let set = |parsed: &mut reqwest::Url, key: &str, value: &str| {
+    let set = |parsed: &mut url::Url, key: &str, value: &str| {
         let kept: Vec<(String, String)> = parsed
             .query_pairs()
             .filter(|(k, _)| k != key)
@@ -47,7 +47,7 @@ pub(super) fn player_url(url: &str, provider: &str) -> String {
     match provider {
         "YouTube" => {
             if let Some(embed) = dc_webhost::youtube::embed_url(url)
-                && let Ok(mapped) = reqwest::Url::parse(&embed)
+                && let Ok(mapped) = url::Url::parse(&embed)
             {
                 parsed = mapped;
             }

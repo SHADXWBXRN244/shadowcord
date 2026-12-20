@@ -100,7 +100,7 @@ pub fn hydrate_content_request(
         .collect();
     Request::Rest {
         key: Some(ICYMI_HYDRATE_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/gravity-content".to_owned(),
         body: Some(json!({
             "message_items": msgs,

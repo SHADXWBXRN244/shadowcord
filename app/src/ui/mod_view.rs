@@ -1060,7 +1060,7 @@ impl Root {
         // `eZ`: the three counts in one tabs search (`DX` of module 177068).
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{KEY_PREFIX}{guild}:{user}:counts")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/messages/search/tabs"),
             body: Some(counts_payload(user)),
         });
@@ -1068,7 +1068,7 @@ impl Root {
         // Module 11541 `vk`: the member's join source, inviter and integration.
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{KEY_PREFIX}{guild}:{user}:supplemental")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/members/supplemental"),
             body: Some(serde_json::json!({"user_ids": [user.to_string()]})),
         });
@@ -3129,7 +3129,7 @@ mod window_tests {
             click(cx, "mod-view-refresh");
             let asked = drain(&mut queue).into_iter().any(|request| {
                 matches!(request, Request::Rest { method, route, body: Some(body), .. }
-                    if method == reqwest::Method::POST
+                    if method == wreq::Method::POST
                         && route == format!("/guilds/{GUILD}/members/supplemental")
                         && body == json!({"user_ids": [MEMBER.to_string()]}))
             });
@@ -3208,7 +3208,7 @@ mod window_tests {
                 }
                 _ => None,
             });
-            assert_eq!(counts, Some((reqwest::Method::POST, counts_payload(MEMBER))));
+            assert_eq!(counts, Some((wreq::Method::POST, counts_payload(MEMBER))));
             assert_eq!(
                 counts_payload(MEMBER)["tabs"]["media"]["attachment_extension"][11],
                 "opus"
@@ -3631,7 +3631,7 @@ mod window_tests {
                     route,
                     body: Some(body),
                     ..
-                } if method == reqwest::Method::PATCH
+                } if method == wreq::Method::PATCH
                     && route == format!("/guilds/{GUILD}/members/{MEMBER}") =>
                 {
                     Some(body["roles"].clone())

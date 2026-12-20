@@ -271,7 +271,7 @@ impl Root {
             for (i, uid) in users.into_iter().enumerate() {
                 let _ = requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::PATCH,
+                    method: wreq::Method::PATCH,
                     route: format!("/guilds/{guild_id}/members/{uid}"),
                     body: Some(body.clone()),
                 });

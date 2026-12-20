@@ -1100,7 +1100,7 @@ impl Root {
                                         "{}{guild}",
                                         super::server_safety::RISKY_PREFIX
                                     )),
-                                    method: reqwest::Method::PATCH,
+                                    method: wreq::Method::PATCH,
                                     route: format!("/guilds/{guild}/roles/{guild}"),
                                     body: Some(json!({ "permissions": (now & !mask).to_string() })),
                                 });

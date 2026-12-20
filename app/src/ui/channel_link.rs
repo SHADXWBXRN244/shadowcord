@@ -54,7 +54,7 @@ pub(crate) enum ChannelLinkModal {
 pub(crate) fn remove_linked_lobby_request(channel_id: Id) -> Request {
     Request::Rest {
         key: Some(UNLINK_LOBBY_KEY.to_owned()),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/channels/{channel_id}/linked-lobby"),
         body: None,
     }
@@ -776,7 +776,7 @@ mod tests {
             panic!("expected rest");
         };
         assert_eq!(key.as_deref(), Some(UNLINK_LOBBY_KEY));
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert_eq!(route, "/channels/555/linked-lobby");
         assert!(body.is_none());
 

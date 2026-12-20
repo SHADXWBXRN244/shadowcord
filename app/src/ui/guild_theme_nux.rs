@@ -1155,7 +1155,7 @@ impl Root {
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             let _ = this.requests.send(crate::net::Request::Rest {
                                                 key: Some(format!("guild:theme:{gid}")),
-                                                method: reqwest::Method::PATCH,
+                                                method: wreq::Method::PATCH,
                                                 route: format!("/guilds/{gid}/theme"),
                                                 body: Some(body_json.clone()),
                                             });

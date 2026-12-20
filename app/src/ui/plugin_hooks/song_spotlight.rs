@@ -181,7 +181,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::PluginSongSpotlightHttp {
             key: AUTH_EXCHANGE_KEY.to_owned(),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             path: std::mem::take(&mut path),
             access: String::new(),
             refresh: String::new(),
@@ -227,7 +227,7 @@ impl Root {
         };
         let _ = self.requests.send(Request::PluginSongSpotlightHttp {
             key,
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             path,
             access,
             refresh,
@@ -1443,7 +1443,7 @@ impl Root {
                                         let _ =
                                             this.requests.send(Request::PluginSongSpotlightHttp {
                                                 key: DELETE_KEY.to_owned(),
-                                                method: reqwest::Method::DELETE,
+                                                method: wreq::Method::DELETE,
                                                 path: "api/data".to_owned(),
                                                 access,
                                                 refresh,
@@ -1472,7 +1472,7 @@ impl Root {
                             });
                             let _ = this.requests.send(Request::PluginSongSpotlightHttp {
                                 key: SAVE_KEY.to_owned(),
-                                method: reqwest::Method::PUT,
+                                method: wreq::Method::PUT,
                                 path: "api/data".to_owned(),
                                 access,
                                 refresh,

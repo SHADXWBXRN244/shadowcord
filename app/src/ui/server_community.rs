@@ -268,7 +268,7 @@ impl Root {
     fn open_community_wizard(&mut self, guild: Id) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{COMMUNITY_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}"),
             body: None,
         });
@@ -297,7 +297,7 @@ impl Root {
         );
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{SAVED_PREFIX}{guild}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}"),
             body: Some(body),
         });
@@ -320,7 +320,7 @@ impl Root {
             // The role goes first; the guild follows when it is saved.
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{ROLE_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}/roles/{guild}"),
                 body: Some(json!({ "permissions": (everyone & !risky_mask()).to_string() })),
             });
@@ -1595,7 +1595,7 @@ impl Root {
     fn request_overview(&mut self, guild: Id) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{OVERVIEW_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}"),
             body: None,
         });
@@ -1793,7 +1793,7 @@ impl Root {
         let body = overview_body(&overview.saved, &overview.now, &features);
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{OVERVIEW_SAVED_PREFIX}{guild}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}"),
             body: Some(body),
         });

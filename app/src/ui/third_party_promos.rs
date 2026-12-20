@@ -316,13 +316,13 @@ impl Root {
         let locale = dc_intl::locale();
         let _ = self.requests.send(Request::Rest {
             key: Some(PROMOS_LIST_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: active_promotions_route(locale),
             body: None,
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(PROMOS_CODES_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: claimed_codes_route(locale),
             body: None,
         });
@@ -335,7 +335,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{PROMOS_CLAIM_PREFIX}{promo_id}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/outbound-promotions/{promo_id}/claim"),
             body: Some(serde_json::json!({})),
         });

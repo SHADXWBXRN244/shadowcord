@@ -1405,7 +1405,7 @@ impl Root {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let _ = this.requests.send(Request::Rest {
                         key: None,
-                        method: reqwest::Method::PATCH,
+                        method: wreq::Method::PATCH,
                         route: format!("/guilds/{guild}/voice-states/@me"),
                         body: Some(json!({
                             "channel_id": target.to_string(),
@@ -1950,7 +1950,7 @@ impl Root {
         let patch = |this: &mut Self, route: String, body: serde_json::Value| {
             let _ = this.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route,
                 body: Some(body),
             });
@@ -2186,13 +2186,13 @@ impl Root {
             open.error = None;
             let (method, route, body) = if open.editing {
                 (
-                    reqwest::Method::PATCH,
+                    wreq::Method::PATCH,
                     format!("/stage-instances/{}", open.channel),
                     json!({"topic": topic, "privacy_level": GUILD_ONLY}),
                 )
             } else {
                 (
-                    reqwest::Method::POST,
+                    wreq::Method::POST,
                     "/stage-instances".to_owned(),
                     json!({
                         "channel_id": open.channel.to_string(),
@@ -2655,7 +2655,7 @@ impl Root {
                             // Under `GRAVECORD_INERT=1` the request is refused and logged.
                             let _ = this.requests.send(Request::Rest {
                                 key: None,
-                                method: reqwest::Method::DELETE,
+                                method: wreq::Method::DELETE,
                                 route: format!("/stage-instances/{channel}"),
                                 body: None,
                             });
@@ -3039,7 +3039,7 @@ impl Root {
                     };
                     let _ = this.requests.send(Request::Rest {
                         key: None,
-                        method: reqwest::Method::PATCH,
+                        method: wreq::Method::PATCH,
                         route: format!("/guilds/{guild}/voice-states/@me"),
                         body: Some(body),
                     });

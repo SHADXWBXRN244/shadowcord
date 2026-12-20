@@ -93,7 +93,7 @@ impl Root {
     fn patch_attachments(&mut self, message: &Message, body: Value) {
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/channels/{}/messages/{}", message.channel_id, message.id),
             body: Some(body),
         });

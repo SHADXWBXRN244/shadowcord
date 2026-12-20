@@ -185,13 +185,13 @@ impl Root {
         self.nitro_trials_picker = Some(NitroTrialsPickerModal::new(Some(3), candidates));
         let _ = self.requests.send(Request::Rest {
             key: Some("referrals-eligibility".to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/users/@me/referrals/eligibility".to_owned(),
             body: None,
         });
         let _ = self.requests.send(Request::Rest {
             key: Some("referrals-eligible-users".to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/users/@me/referrals/eligible-users".to_owned(),
             body: Some(serde_json::json!({ "index": 0, "limit": 10, "search_query": "" })),
         });
@@ -245,7 +245,7 @@ impl Root {
         for uid in chosen_ids {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("referrals-send:{uid}")),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/users/@me/referrals/{uid}"),
                 body: Some(serde_json::json!({})),
             });
@@ -1324,7 +1324,7 @@ impl Root {
                                     }
                                     let _ = this.requests.send(crate::net::Request::Rest {
                                         key: None,
-                                        method: reqwest::Method::POST,
+                                        method: wreq::Method::POST,
                                         route: format!("/users/@me/referrals/{rid}"),
                                         body: Some(serde_json::json!({})),
                                     });

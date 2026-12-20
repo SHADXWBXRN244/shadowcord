@@ -41,7 +41,7 @@ pub(in crate::ui) fn normalize_user_offer_payload(body: &Value) -> Option<Value>
 fn user_offer_request() -> Request {
     Request::Rest {
         key: Some("user-offer".to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/billing/user-offer".to_owned(),
         body: Some(serde_json::json!({ "allow_triggers": true })),
     }
@@ -69,7 +69,7 @@ fn gift_code_requests(giftable: &Value) -> Vec<Request> {
         }
         out.push(Request::Rest {
             key: Some(format!("{GIFT_CODES_PREFIX}{sku}:{plan}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route,
             body: None,
         });
@@ -774,7 +774,7 @@ impl Root {
         for sku in PLAN_SKUS {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{PLANS_KEY}{sku}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: format!(
                     "/store/published-listings/skus/{sku}/subscription-plans?revenue_surface=0"
                 ),
@@ -806,14 +806,14 @@ impl Root {
         ] {
             let _ = self.requests.send(Request::Rest {
                 key: Some(key.to_owned()),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: route.to_owned(),
                 body: None,
             });
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(OUTBOUND_PROMOTIONS_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: super::third_party_promos::active_promotions_route(dc_intl::locale()),
             body: None,
         });
@@ -823,7 +823,7 @@ impl Root {
     pub(in crate::ui) fn refresh_subscriptions(&mut self) {
         let _ = self.requests.send(Request::Rest {
             key: Some(SUBSCRIPTIONS_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/users/@me/billing/subscriptions?sync_level=1".to_owned(),
             body: None,
         });
@@ -832,7 +832,7 @@ impl Root {
     pub(in crate::ui) fn refresh_payments(&mut self) {
         let _ = self.requests.send(Request::Rest {
             key: Some(PAYMENTS_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/users/@me/billing/payments?limit=20".to_owned(),
             body: None,
         });
@@ -841,7 +841,7 @@ impl Root {
     pub(in crate::ui) fn refresh_gift_inventory(&mut self) {
         let _ = self.requests.send(Request::Rest {
             key: Some(GIFTABLE_ENTITLEMENTS_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/users/@me/entitlements/gifts".to_owned(),
             body: None,
         });
@@ -850,7 +850,7 @@ impl Root {
     pub(in crate::ui) fn refresh_entitlements(&mut self) {
         let _ = self.requests.send(Request::Rest {
             key: Some(ENTITLEMENTS_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/users/@me/entitlements?exclude_ended=true".to_owned(),
             body: None,
         });
@@ -859,13 +859,13 @@ impl Root {
     pub(in crate::ui) fn refresh_boost_slots(&mut self) {
         let _ = self.requests.send(Request::Rest {
             key: Some(BOOST_SLOTS_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/users/@me/guilds/premium/subscription-slots".to_owned(),
             body: None,
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(BOOST_SUBS_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/users/@me/guilds/premium/subscriptions".to_owned(),
             body: None,
         });
@@ -875,14 +875,14 @@ impl Root {
     pub(super) fn refresh_payment_sources(&mut self) {
         let _ = self.requests.send(Request::Rest {
             key: Some(SOURCES_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/users/@me/billing/payment-sources".to_owned(),
             body: None,
         });
         if self.nitro.country_code.is_none() {
             let _ = self.requests.send(Request::Rest {
                 key: Some(COUNTRY_CODE_KEY.to_owned()),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: "/users/@me/billing/country-code".to_owned(),
                 body: None,
             });
@@ -896,7 +896,7 @@ impl Root {
         self.nitro.billing_handoff = Some((key.clone(), redirect_to.to_owned()));
         let _ = self.requests.send(Request::Rest {
             key: Some(BILLING_HANDOFF_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/auth/handoff".to_owned(),
             body: Some(serde_json::json!({ "key": key })),
         });
@@ -1075,7 +1075,7 @@ impl Root {
         if self.unacknowledged_nitro_offer_count() > 0 && !crate::storage::is_capture_run() {
             let _ = self.requests.send(Request::Rest {
                 key: Some("user-offer".to_owned()),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/users/@me/billing/user-offer/ack".to_owned(),
                 body: Some(serde_json::json!({})),
             });
@@ -3218,7 +3218,7 @@ mod tests {
             panic!("a REST request");
         };
         assert_eq!(key.as_deref(), Some("user-offer"));
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/users/@me/billing/user-offer");
         assert_eq!(body, Some(serde_json::json!({ "allow_triggers": true })));
     }

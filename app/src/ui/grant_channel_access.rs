@@ -56,7 +56,7 @@ pub(crate) fn put_channel_access_overwrite(
     };
     Request::Rest {
         key: None,
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/channels/{channel_id}/permissions/{target_id}"),
         body: Some(json!({
             "id": target_id.to_string(),

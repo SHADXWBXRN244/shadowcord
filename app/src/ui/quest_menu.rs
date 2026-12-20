@@ -324,11 +324,11 @@ pub fn disclosure_copy(quest: &Quest, contextual_only: bool) -> (String, String,
 /// Converts a `dc_state::quests::QuestRequest` into a `crate::net::Request::Rest`.
 pub(super) fn to_net_request(key: String, req: QuestRequest) -> Request {
     let method = match req.method {
-        "DELETE" => reqwest::Method::DELETE,
-        "PATCH" => reqwest::Method::PATCH,
-        "PUT" => reqwest::Method::PUT,
-        "GET" => reqwest::Method::GET,
-        _ => reqwest::Method::POST,
+        "DELETE" => wreq::Method::DELETE,
+        "PATCH" => wreq::Method::PATCH,
+        "PUT" => wreq::Method::PUT,
+        "GET" => wreq::Method::GET,
+        _ => wreq::Method::POST,
     };
     Request::Rest {
         key: Some(key),

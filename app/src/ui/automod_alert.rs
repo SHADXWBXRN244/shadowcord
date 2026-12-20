@@ -204,7 +204,7 @@ pub(super) fn resolve_alert(guild: Id, message: Id) -> Alert {
 pub(super) fn false_alarm_request(guild: Id, message: Id, reason: &str) -> crate::net::Request {
     crate::net::Request::Rest {
         key: None,
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild}/auto-moderation/false-alarm"),
         body: Some(serde_json::json!({
             "alert_message_id": message.to_string(),
@@ -248,7 +248,7 @@ pub(super) fn alert_action_request(
     let action_type: u8 = if currently_completed { 2 } else { 1 };
     crate::net::Request::Rest {
         key: Some(format!("automod-alert-action:{message}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild}/auto-moderation/alert-action"),
         body: Some(serde_json::json!({
             "message_id": message.to_string(),
@@ -263,7 +263,7 @@ pub(super) fn alert_action_request(
 pub(super) fn submit_feedback_request(guild: Id, channel: Id, message: Id) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("automod-feedback:{message}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild}/auto-moderation/alert-action"),
         body: Some(serde_json::json!({
             "message_id": message.to_string(),

@@ -942,7 +942,7 @@ impl Root {
                                             key: Some(format!(
                                                 "{FALSE_POSITIVE_PREFIX}{channel_id}"
                                             )),
-                                            method: reqwest::Method::POST,
+                                            method: wreq::Method::POST,
                                             route: format!(
                                                 "/channels/{channel_id}/safety-warning/report-false-positive"
                                             ),

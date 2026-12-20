@@ -41,7 +41,7 @@ impl Panel {
 pub(in crate::ui) fn logout_request(hashes: &[String]) -> Request {
     Request::Rest {
         key: Some(LOGOUT_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/auth/sessions/logout".to_owned(),
         body: Some(json!({"session_id_hashes": hashes})),
     }

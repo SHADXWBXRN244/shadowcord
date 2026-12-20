@@ -268,7 +268,7 @@ impl Root {
                         conditions,
                         chrono::Utc::now().timestamp_millis(),
                     ) {
-                        let mut url = reqwest::Url::parse(
+                        let mut url = url::Url::parse(
                             "https://discord.com/api/v9/content-inventory/users/@me",
                         )
                         .expect("constant URL");

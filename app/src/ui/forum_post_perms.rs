@@ -38,7 +38,7 @@ pub(crate) fn put_forum_post_perm_request(
 ) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/channels/{channel_id}/permissions/{role_id}"),
         body: Some(json!({
             "id": role_id.to_string(),
@@ -53,7 +53,7 @@ pub(crate) fn put_forum_post_perm_request(
 pub(crate) fn delete_forum_post_perm_request(channel_id: Id, role_id: Id) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/channels/{channel_id}/permissions/{role_id}"),
         body: None,
     }

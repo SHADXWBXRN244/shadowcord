@@ -355,7 +355,7 @@ pub(super) fn metadata_route(user: Id, activity: &Value) -> Option<String> {
 }
 
 pub(super) fn button_url(metadata: &Value, index: usize) -> Option<String> {
-    let url = reqwest::Url::parse(metadata["button_urls"].get(index)?.as_str()?).ok()?;
+    let url = url::Url::parse(metadata["button_urls"].get(index)?.as_str()?).ok()?;
     url.host_str()?;
     Some(url.into())
 }
@@ -2365,7 +2365,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(key),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route,
             body: None,
         });
@@ -2418,7 +2418,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{cid}/messages"),
             body: Some(payload),
         });

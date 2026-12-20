@@ -833,7 +833,7 @@ impl Root {
             let patch = dc_proto::frecency::favorite_emojis_patch(&list);
             let _ = self.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: "/users/@me/settings-proto/2".to_owned(),
                 body: Some(serde_json::json!({"settings": patch})),
             });
@@ -865,7 +865,7 @@ impl Root {
             let patch = dc_proto::frecency::favorite_emojis_patch(&reordered);
             let _ = self.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: "/users/@me/settings-proto/2".to_owned(),
                 body: Some(serde_json::json!({"settings": patch})),
             });

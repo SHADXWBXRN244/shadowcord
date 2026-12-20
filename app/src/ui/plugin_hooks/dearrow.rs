@@ -92,7 +92,7 @@ impl Root {
         if should_send {
             let _ = self.requests.send(Request::PluginService {
                 key: format!("{KEY_PREFIX}{video_id}"),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 url: branding_url(&video_id),
                 bearer: None,
                 body: crate::net::ServiceBody::None,

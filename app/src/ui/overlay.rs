@@ -3172,7 +3172,7 @@ impl Root {
         if let Some(dm) = dm {
             let _ = self.requests.send(crate::net::Request::Rest {
                 key: None,
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/channels/{dm}/messages"),
                 body: Some(serde_json::json!({ "content": content })),
             });

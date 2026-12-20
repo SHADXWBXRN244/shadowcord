@@ -592,7 +592,7 @@ impl Root {
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{ACTIVITY_PREFIX}ticket:{app}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/applications/{app}/proxy-tickets"),
             body: Some(ticket_body(0)),
         });
@@ -654,7 +654,7 @@ impl Root {
         if self.activities.instance_in(channel, app).is_some() {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{ACTIVITY_PREFIX}join:{app}")),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/activities/{channel}/{app}"),
                 body: Some(join_body(&session, guild_id)),
             });
@@ -707,7 +707,7 @@ impl Root {
                 let nonce = crate::net::nonce();
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{ACTIVITY_PREFIX}interaction:{app}")),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: "/interactions".to_owned(),
                     body: Some(launch_interaction(
                         &command, guild_id, channel, &session, &nonce,
@@ -844,7 +844,7 @@ impl Root {
                 });
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{ACTIVITY_PREFIX}ticket:{app}")),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/applications/{app}/proxy-tickets"),
                     body: Some(ticket_body(channel)),
                 });
@@ -882,7 +882,7 @@ impl Root {
             let (route, body) = leave_request(&running, &session);
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{ACTIVITY_PREFIX}leave:{}", running.application_id)),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route,
                 body: Some(body),
             });

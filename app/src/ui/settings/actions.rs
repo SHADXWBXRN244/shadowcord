@@ -349,7 +349,7 @@ pub(super) fn consent_request(name: &str, on: bool) -> Request {
     };
     Request::Rest {
         key: Some(CONSENT_WRITE_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: CONSENT_ROUTE.to_owned(),
         body: Some(body),
     }
@@ -1057,7 +1057,7 @@ impl Root {
         self.settings_extra.dialog = None;
         let _ = self.requests.send(Request::Rest {
             key: Some(HARVEST_WRITE_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: HARVEST_ROUTE.to_owned(),
             body: Some(body),
         });
@@ -1079,7 +1079,7 @@ mod tests {
         else {
             panic!("a REST request");
         };
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/users/@me/consent");
         assert_eq!(
             body,

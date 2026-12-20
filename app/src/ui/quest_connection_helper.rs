@@ -32,7 +32,7 @@ pub(crate) struct QuestConnectionHelperModal {
 pub(crate) fn console_start_request(quest_id: &str) -> Request {
     Request::Rest {
         key: Some(CONSOLE_START_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/quests/{quest_id}/console/start"),
         body: Some(json!({})),
     }

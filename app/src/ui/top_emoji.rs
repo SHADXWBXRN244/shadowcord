@@ -123,7 +123,7 @@ impl Root {
         if ask {
             let _ = self.requests.send(crate::net::Request::Rest {
                 key: Some(format!("{KEY_PREFIX}{guild}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: format!("/guilds/{guild}/top-emojis"),
                 body: None,
             });

@@ -1424,7 +1424,7 @@ impl Root {
         let body = autocomplete_body(&pending.cmd, options, self.guild, channel, &session, &nonce);
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/interactions".to_owned(),
             body: Some(body),
         });
@@ -1781,7 +1781,7 @@ impl Root {
                 let nick = string_value(filled, "new_nick");
                 rest(
                     self,
-                    reqwest::Method::PATCH,
+                    wreq::Method::PATCH,
                     format!("/guilds/{guild}/members/@me"),
                     Some(json!({"nick": if nick.is_empty() { Value::Null } else { json!(nick) }})),
                     None,
@@ -1790,7 +1790,7 @@ impl Root {
             (Builtin::Kick, Some(guild)) => {
                 rest(
                     self,
-                    reqwest::Method::DELETE,
+                    wreq::Method::DELETE,
                     format!("/guilds/{guild}/members/{user}"),
                     None,
                     Some(format!("{ANSWER}kick:{channel}")),
@@ -1805,7 +1805,7 @@ impl Root {
                     .unwrap_or(0);
                 rest(
                     self,
-                    reqwest::Method::PUT,
+                    wreq::Method::PUT,
                     format!("/guilds/{guild}/bans/{user}"),
                     Some(json!({"delete_message_seconds": seconds})),
                     Some(format!("{ANSWER}ban:{channel}")),
@@ -1820,7 +1820,7 @@ impl Root {
                 let until = chrono::Utc::now() + chrono::Duration::seconds(seconds);
                 rest(
                     self,
-                    reqwest::Method::PATCH,
+                    wreq::Method::PATCH,
                     format!("/guilds/{guild}/members/{user}"),
                     Some(json!({
                         "communication_disabled_until":
@@ -1833,7 +1833,7 @@ impl Root {
                 let name = string_value(filled, "name");
                 rest(
                     self,
-                    reqwest::Method::POST,
+                    wreq::Method::POST,
                     format!("/channels/{channel}/threads"),
                     Some(json!({
                         "name": name,
@@ -1847,7 +1847,7 @@ impl Root {
             (Builtin::Msg, _) => {
                 rest(
                     self,
-                    reqwest::Method::POST,
+                    wreq::Method::POST,
                     "/users/@me/channels".to_owned(),
                     Some(json!({"recipients": [user]})),
                     Some(format!("{ANSWER}msg:{message}")),

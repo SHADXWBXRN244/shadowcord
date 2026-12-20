@@ -212,7 +212,7 @@ impl Root {
         self.stores.lurking_guilds.insert(guild_id);
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("better-invites:lurk:{guild_id}")),
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/guilds/{guild_id}/members/@me?lurker=true"),
             body: Some(json!({})),
         });

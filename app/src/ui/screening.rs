@@ -312,14 +312,14 @@ impl Root {
         } else {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("screening-form:{guild}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: verification_route(guild, with_guild, code),
                 body: None,
             });
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("screening-preview:{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}/preview"),
             body: None,
         });
@@ -496,7 +496,7 @@ impl Root {
     pub(super) fn remove_join_request(&mut self, guild: Id) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{JOIN_REQUEST_KEY}remove:{guild}")),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/guilds/{guild}/requests/@me"),
             body: None,
         });
@@ -506,7 +506,7 @@ impl Root {
     pub(super) fn reset_join_request(&mut self, guild: Id) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{JOIN_REQUEST_KEY}reset:{guild}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/requests/@me"),
             body: None,
         });
@@ -1232,7 +1232,7 @@ impl Root {
                     open.error = None;
                     let _ = this.requests.send(Request::Rest {
                         key: Some(format!("screening-submit:{guild}")),
-                        method: reqwest::Method::PUT,
+                        method: wreq::Method::PUT,
                         route: format!("/guilds/{guild}/requests/@me"),
                         body: Some(body),
                     });

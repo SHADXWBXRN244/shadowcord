@@ -29,7 +29,7 @@ pub(super) fn attachment_preview_url(attachment: &Attachment) -> Option<String> 
     if attachment.is_image() {
         Some(attachment_url(attachment, width, height))
     } else if attachment.is_video() {
-        Some(if reqwest::Url::parse(&attachment.proxy_url).is_ok() {
+        Some(if url::Url::parse(&attachment.proxy_url).is_ok() {
             scaled_image_url(&attachment.proxy_url, false, width, height)
         } else {
             attachment
@@ -346,7 +346,7 @@ pub(super) fn set_pixel_ratio(ratio: f32) -> bool {
 
 /// Whether a picture's address is a media proxy copy sized for the pixel ratio (`scaled_image_url`).
 pub(super) fn sized_for_ratio(url: &str) -> bool {
-    reqwest::Url::parse(url).is_ok_and(|url| {
+    url::Url::parse(url).is_ok_and(|url| {
         url.host_str() == Some("media.discordapp.net")
             && url.query_pairs().any(|(name, _)| name == "width")
             && url.query_pairs().any(|(name, _)| name == "height")
@@ -376,7 +376,7 @@ const EMOJI_DRAWN: f32 = 48.;
 /// A custom emoji's CDN address with its `size` for the screen's pixel ratio, preserving any larger explicit `size`
 /// already requested on the URL and keeping other parameters; `None` for any other address.
 pub(super) fn emoji_url_at_ratio(url: &str, ratio: f32) -> Option<String> {
-    let mut parsed = reqwest::Url::parse(url).ok()?;
+    let mut parsed = url::Url::parse(url).ok()?;
     if parsed.host_str() != Some("cdn.discordapp.com") || !parsed.path().starts_with("/emojis/") {
         return None;
     }
@@ -409,7 +409,7 @@ pub(super) fn pixel_ratio() -> f32 {
 
 /// Whether `url` is served by Discord's media proxy (`media.discordapp.net`, `images-ext-*.discordapp.net`),
 /// the only hosts that accept `width`/`height`/`format`/`quality`/`animated` resize query parameters.
-fn is_media_proxy_host(url: &reqwest::Url) -> bool {
+fn is_media_proxy_host(url: &url::Url) -> bool {
     url.host_str().is_some_and(|host| {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
         host == "media.discordapp.net"
@@ -425,7 +425,7 @@ pub(super) fn scaled_image_url(base: &str, animated: bool, width: u32, height: u
 }
 
 fn scaled_image_url_at(base: &str, animated: bool, width: u32, height: u32, ratio: f32) -> String {
-    let Ok(url) = reqwest::Url::parse(base) else {
+    let Ok(url) = url::Url::parse(base) else {
         return base.to_owned();
     };
     if !is_media_proxy_host(&url) {
@@ -445,14 +445,14 @@ fn scaled_image_url_at(base: &str, animated: bool, width: u32, height: u32, rati
 /// `LazyImage.getFormatQuality` (module 619517): still images convert to WebP (`format=webp`),
 /// requesting `quality=lossless` only for PNG and AVIF sources so JPEG photos don't inflate into
 /// multi-megabyte lossless WebPs.
-fn wants_lossless_webp(url: &reqwest::Url) -> bool {
+fn wants_lossless_webp(url: &url::Url) -> bool {
     let path = url.path().to_ascii_lowercase();
     path.ends_with(".png") || path.ends_with(".avif")
 }
 
 /// The proxy address with exactly these pixel dimensions (the viewer asks for the original size).
 pub(super) fn image_url(base: &str, animated: bool, width: u32, height: u32) -> String {
-    let Ok(mut url) = reqwest::Url::parse(base) else {
+    let Ok(mut url) = url::Url::parse(base) else {
         return base.to_owned();
     };
     // Only Discord's media proxy (`media.discordapp.net`, `images-ext-*.discordapp.net`) supports
@@ -1668,7 +1668,7 @@ mod tests {
     fn thumbnails_are_asked_for_at_the_screen_pixel_size() {
         let proxy = "https://media.discordapp.net/attachments/1/2/a.png?ex=1";
         let at = |ratio: f32, w: u32, h: u32| {
-            let url = reqwest::Url::parse(&scaled_image_url_at(proxy, false, w, h, ratio)).unwrap();
+            let url = url::Url::parse(&scaled_image_url_at(proxy, false, w, h, ratio)).unwrap();
             let get = |name: &str| {
                 url.query_pairs()
                     .find(|(key, _)| key == name)
@@ -1755,7 +1755,7 @@ mod tests {
             1920,
             960,
         );
-        let url = reqwest::Url::parse(&result).unwrap();
+        let url = url::Url::parse(&result).unwrap();
         let pairs: Vec<_> = url.query_pairs().collect();
         assert_eq!(pairs.iter().filter(|(key, _)| key == "width").count(), 1);
         assert!(
@@ -1857,7 +1857,7 @@ mod tests {
         );
         // A preceding window test may have left the process at any display scale.
         for (ratio, width, height) in [(1., "160", "96"), (2., "320", "192")] {
-            let url = reqwest::Url::parse(&attachment_url_at(&attachment, 160, 96, ratio)).unwrap();
+            let url = url::Url::parse(&attachment_url_at(&attachment, 160, 96, ratio)).unwrap();
             let pairs: std::collections::HashMap<_, _> = url.query_pairs().collect();
             assert_eq!(pairs.get("signature").unwrap(), "preserve");
             assert_eq!(pairs.get("width").unwrap(), width);

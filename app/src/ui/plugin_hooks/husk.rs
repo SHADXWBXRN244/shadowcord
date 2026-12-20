@@ -103,7 +103,7 @@ impl Root {
         let encoded = encode_uri_component(&token);
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/channels/{channel_id}/messages/{message_id}/reactions/{encoded}/@me"),
             body: None,
         });

@@ -1125,7 +1125,7 @@ impl Root {
             }
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{LIST_PREFIX}{guild}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: format!("/guilds/{guild}/auto-moderation/rules"),
                 body: None,
             });
@@ -1290,7 +1290,7 @@ impl Root {
         let body = rule.body(&exists);
         let _ = self.requests.send(Request::Rest {
             key: Some(key),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/auto-moderation/rules/validate"),
             body: Some(body),
         });
@@ -1937,13 +1937,13 @@ impl Root {
         });
         let (method, route, body) = if rule.is_saved() && !rule.is_default() {
             (
-                reqwest::Method::PATCH,
+                wreq::Method::PATCH,
                 format!("/guilds/{guild}/auto-moderation/rules/{}", rule.id),
                 rule.body(&exists),
             )
         } else {
             (
-                reqwest::Method::POST,
+                wreq::Method::POST,
                 format!("/guilds/{guild}/auto-moderation/rules"),
                 rule.create_body(&exists),
             )
@@ -2130,7 +2130,7 @@ impl Root {
         state.confirm = None;
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{DELETED_PREFIX}{}", rule.id)),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/guilds/{guild}/auto-moderation/rules/{}", rule.id),
             body: None,
         });

@@ -51,7 +51,7 @@ pub(crate) struct BoostPurchaseModal {
     pub uncertain: bool,
     pub error: Option<String>,
     pub purchase_token: String,
-    pub last_submit_request: Option<(reqwest::Method, String, Value)>,
+    pub last_submit_request: Option<(wreq::Method, String, Value)>,
 }
 
 /// A subscription item as the server sends it: its id when it has one, its plan and quantity.
@@ -177,11 +177,11 @@ pub(crate) fn preview_subscription_request(
 ) -> Request {
     let (method, route) = match subscription_id {
         Some(id) => (
-            reqwest::Method::PATCH,
+            wreq::Method::PATCH,
             format!("/users/@me/billing/subscriptions/{id}/preview"),
         ),
         None => (
-            reqwest::Method::POST,
+            wreq::Method::POST,
             "/users/@me/billing/subscriptions/preview".to_owned(),
         ),
     };
@@ -208,7 +208,7 @@ pub(crate) fn new_subscription_request(
 ) -> Request {
     Request::Rest {
         key: Some(BUY_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/billing/subscriptions".to_owned(),
         body: Some(json!({
             "items": items_json(items),
@@ -236,7 +236,7 @@ pub(crate) fn update_subscription_request(
 ) -> Request {
     Request::Rest {
         key: Some(BUY_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/users/@me/billing/subscriptions/{subscription_id}"),
         body: Some(json!({
             "payment_source_id": source.id,

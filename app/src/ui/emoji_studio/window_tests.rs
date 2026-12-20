@@ -22,7 +22,7 @@ fn synthetic_source() -> Vec<u8> {
     bytes
 }
 
-fn next_request(queue: &mut RequestQueue, method: reqwest::Method, path: &str) -> (String, Value) {
+fn next_request(queue: &mut RequestQueue, method: wreq::Method, path: &str) -> (String, Value) {
     while let Some(request) = queue.try_recv() {
         if let Request::Rest {
             key: Some(key),
@@ -104,7 +104,7 @@ fn exercise_studio() {
     });
     cx.run_until_parked();
     finish(cx);
-    let (first, body) = next_request(&mut queue, reqwest::Method::POST, "/guilds/7/emojis");
+    let (first, body) = next_request(&mut queue, wreq::Method::POST, "/guilds/7/emojis");
     assert_eq!(body["name"], "flower");
     let initial = pixels(&body);
     assert_eq!(initial.dimensions(), (128, 128));
@@ -146,7 +146,7 @@ fn exercise_studio() {
         no_studio_writes(&mut queue);
     });
     cx.run_until_parked();
-    let (second, body) = next_request(&mut queue, reqwest::Method::POST, "/guilds/7/emojis");
+    let (second, body) = next_request(&mut queue, wreq::Method::POST, "/guilds/7/emojis");
     no_studio_writes(&mut queue);
     assert_eq!(body["name"], "renamed");
     assert_eq!(pixels(&body).get_pixel(10, 64).0, [255, 0, 0, 255]);
@@ -158,7 +158,7 @@ fn exercise_studio() {
     );
     no_studio_writes(&mut queue);
     finish(cx);
-    let (retry, retry_body) = next_request(&mut queue, reqwest::Method::POST, "/guilds/7/emojis");
+    let (retry, retry_body) = next_request(&mut queue, wreq::Method::POST, "/guilds/7/emojis");
     assert_eq!(retry_body, body);
     receive(
         &root,
@@ -167,7 +167,7 @@ fn exercise_studio() {
         json!({"ok":true,"body":{"id":"82","name":"renamed"}}),
     );
     let (delete, replacement) =
-        next_request(&mut queue, reqwest::Method::DELETE, "/guilds/7/emojis/81");
+        next_request(&mut queue, wreq::Method::DELETE, "/guilds/7/emojis/81");
     assert_eq!(replacement["replaced_by"], "82");
     receive(
         &root,
@@ -192,7 +192,7 @@ fn exercise_studio() {
     });
     cx.run_until_parked();
     finish(cx);
-    let (request, last) = next_request(&mut queue, reqwest::Method::POST, "/guilds/7/emojis");
+    let (request, last) = next_request(&mut queue, wreq::Method::POST, "/guilds/7/emojis");
     assert_eq!(pixels(&last).get_pixel(115, 64).0, [0, 0, 255, 255]);
     // A success without a distinct emoji ID is not permission to delete the source.
     receive(&root, cx, &request, json!({"ok":true,"body":{"id":"82"}}));
@@ -204,9 +204,9 @@ fn exercise_studio() {
     });
     cx.run_until_parked();
     finish(cx);
-    let (request, _) = next_request(&mut queue, reqwest::Method::POST, "/guilds/7/emojis");
+    let (request, _) = next_request(&mut queue, wreq::Method::POST, "/guilds/7/emojis");
     receive(&root, cx, &request, json!({"ok":true,"body":{"id":"83"}}));
-    let (delete, _) = next_request(&mut queue, reqwest::Method::DELETE, "/guilds/7/emojis/82");
+    let (delete, _) = next_request(&mut queue, wreq::Method::DELETE, "/guilds/7/emojis/82");
     receive(
         &root,
         cx,
@@ -319,7 +319,7 @@ fn exercise_copy() {
     });
     cx.run_until_parked();
     finish(cx);
-    let (first, body) = next_request(&mut queue, reqwest::Method::POST, "/guilds/8/emojis");
+    let (first, body) = next_request(&mut queue, wreq::Method::POST, "/guilds/8/emojis");
     assert_eq!(body["name"], "flower");
     receive(
         &root,
@@ -329,7 +329,7 @@ fn exercise_copy() {
     );
     no_studio_writes(&mut queue);
     finish(cx);
-    let (retry, repeated) = next_request(&mut queue, reqwest::Method::POST, "/guilds/8/emojis");
+    let (retry, repeated) = next_request(&mut queue, wreq::Method::POST, "/guilds/8/emojis");
     assert_ne!(first, retry);
     assert_eq!(body, repeated);
     let uploaded = json!({"ok":true,"body":{"id":"83","name":"flower"}});

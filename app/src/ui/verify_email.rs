@@ -51,7 +51,7 @@ pub(super) struct VerifyEmailModal {
 pub fn resend_request() -> Request {
     Request::Rest {
         key: Some(VERIFY_RESEND_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/auth/verify/resend".to_owned(),
         body: Some(json!({})),
     }
@@ -61,7 +61,7 @@ pub fn resend_request() -> Request {
 pub fn change_email_request(email: &str, password: &str) -> Request {
     Request::Rest {
         key: Some(VERIFY_CHANGE_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: "/users/@me".to_owned(),
         body: Some(json!({
             "email": email.trim(),

@@ -827,7 +827,7 @@ impl Root {
                     .collect();
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{SAVED_PREFIX}{guild}")),
-                    method: reqwest::Method::PATCH,
+                    method: wreq::Method::PATCH,
                     route: format!("/guilds/{guild}/members/{user}"),
                     body: Some(serde_json::json!({"roles": others})),
                 });
@@ -1041,7 +1041,7 @@ impl Root {
                 dispatched += 1;
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{SAVED_PREFIX}{guild}")),
-                    method: reqwest::Method::PATCH,
+                    method: wreq::Method::PATCH,
                     route: format!("/guilds/{guild}/roles"),
                     body: Some(Value::Array(updates.clone())),
                 });
@@ -1076,7 +1076,7 @@ impl Root {
             dispatched += 1;
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}/roles/{role}"),
                 body: Some(draft.body()),
             });
@@ -2124,7 +2124,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{}{guild}", super::server_roles::ROLE_CREATED_PREFIX)),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/roles"),
             body: Some(serde_json::json!({"name": name, "color": color, "colors": colors, "permissions": "0"})),
         });
@@ -2143,7 +2143,7 @@ impl Root {
         let body = Draft::from_role(&held).body();
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{SAVED_PREFIX}{guild}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}/roles/{created}"),
             body: Some(body),
         });
@@ -2416,7 +2416,7 @@ impl Root {
                         move |this, _, cx| {
                             let _ = this.requests.send(Request::Rest {
                                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                                method: reqwest::Method::DELETE,
+                                method: wreq::Method::DELETE,
                                 route: format!("/guilds/{guild}/roles/{role}"),
                                 body: None,
                             });
@@ -3626,7 +3626,7 @@ impl Root {
                                 .unwrap_or_default();
                             let _ = this.requests.send(Request::Rest {
                                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                                method: reqwest::Method::PATCH,
+                                method: wreq::Method::PATCH,
                                 route: format!("/guilds/{guild}/roles/{role}/members"),
                                 body: Some(serde_json::json!({"member_ids": picked})),
                             });

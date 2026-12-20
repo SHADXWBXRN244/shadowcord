@@ -61,7 +61,7 @@ pub(in crate::ui) fn email_patch(categories: &[(&str, bool)]) -> Request {
         .collect();
     Request::Rest {
         key: Some(EMAIL_WRITE_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: EMAIL_ROUTE.to_owned(),
         body: Some(json!({"settings": {"categories": map}})),
     }
@@ -324,7 +324,7 @@ mod tests {
         else {
             panic!("not rest");
         };
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/users/@me/email-settings");
         assert_eq!(
             body,

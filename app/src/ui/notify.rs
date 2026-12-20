@@ -702,7 +702,7 @@ impl Root {
     pub(super) fn join_thread(&mut self, thread: Id) {
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{thread}/thread-members/@me?location=Notifications%20Bell"),
             body: None,
         });
@@ -712,7 +712,7 @@ impl Root {
     pub(super) fn leave_thread(&mut self, thread: Id) {
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/channels/{thread}/thread-members/@me"),
             body: None,
         });

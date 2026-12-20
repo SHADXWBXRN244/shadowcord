@@ -299,7 +299,7 @@ impl Root {
         };
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("safety-hub-appeal:{classification_id}")),
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route,
             body: Some(body),
         });

@@ -223,7 +223,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{TAG_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}/profile"),
             body: None,
         });
@@ -321,7 +321,7 @@ impl Root {
         let body = tag_body(&state.now);
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{SAVED_PREFIX}{guild}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}/profile"),
             body: Some(body),
         });

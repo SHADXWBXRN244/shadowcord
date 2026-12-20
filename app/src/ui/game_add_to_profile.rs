@@ -170,7 +170,7 @@ impl Root {
         }
         let _ = self.requests.send(crate::net::Request::Rest {
             key: None,
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: "/users/@me/widgets".into(),
             body: Some(serde_json::json!({ "widgets": widgets_to_json(&saved) })),
         });

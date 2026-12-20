@@ -552,7 +552,7 @@ impl Root {
                                             Some((sub_id, pause_ends_at)) => {
                                                 let _ = this.requests.send(Request::Rest {
                                                     key: Some(PAUSE_SUB_KEY.to_owned()),
-                                                    method: reqwest::Method::PATCH,
+                                                    method: wreq::Method::PATCH,
                                                     route: format!(
                                                         "/users/@me/billing/subscriptions/{sub_id}"
                                                     ),

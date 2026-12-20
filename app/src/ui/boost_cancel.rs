@@ -79,7 +79,7 @@ impl BoostCancelModal {
 pub(crate) fn cancel_slot_request(slot_id: &str) -> Request {
     Request::Rest {
         key: Some(CANCEL_SLOT_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/users/@me/guilds/premium/subscription-slots/{slot_id}/cancel"),
         body: None,
     }
@@ -768,7 +768,7 @@ mod tests {
             panic!("expected rest request");
         };
         assert_eq!(key.as_deref(), Some(CANCEL_SLOT_KEY));
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(
             route,
             "/users/@me/guilds/premium/subscription-slots/slot_99/cancel"

@@ -312,14 +312,14 @@ impl Root {
             if let Some(channel_id) = existing_dm {
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{GIFT_READY_SEND_PREFIX}{uid}")),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/channels/{channel_id}/messages"),
                     body: Some(json!({ "content": gift_url })),
                 });
             } else {
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{GIFT_READY_OPEN_DM_PREFIX}{uid}")),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: "/users/@me/channels".to_owned(),
                     body: Some(json!({ "recipients": [uid.to_string()] })),
                 });
@@ -355,7 +355,7 @@ impl Root {
                 let gift_url = format!("https://discord.gift/{gift_code}");
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{GIFT_READY_SEND_PREFIX}{uid}")),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/channels/{ch_id}/messages"),
                     body: Some(json!({ "content": gift_url })),
                 });

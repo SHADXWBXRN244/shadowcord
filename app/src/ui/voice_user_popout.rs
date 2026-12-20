@@ -425,7 +425,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{channel}/messages"),
             body: Some(body),
         });

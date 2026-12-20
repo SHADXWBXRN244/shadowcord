@@ -682,7 +682,7 @@ impl Root {
         browser.asked.push(route.clone());
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{BROWSER_PAGE_KEY}{parent}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route,
             body: None,
         });
@@ -715,7 +715,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/channels/{thread}/thread-members/@me/settings"),
             body: Some(body),
         });
@@ -755,7 +755,7 @@ impl Root {
         let route = Self::thread_browser_search_route(parent, query);
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{BROWSER_SEARCH_KEY}{parent}:{seq}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route,
             body: None,
         });
@@ -1011,7 +1011,7 @@ impl Root {
         self.pending_thread_message = Some(message);
         let _ = self.requests.send(Request::Rest {
             key: Some(CREATE_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route,
             body: Some(body),
         });

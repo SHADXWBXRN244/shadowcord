@@ -635,7 +635,7 @@ impl Root {
                                 } else {
                                     let _ = this.requests.send(crate::net::Request::Rest {
                                         key: Some(super::invite::CREATE_KEY.to_owned()),
-                                        method: reqwest::Method::POST,
+                                        method: wreq::Method::POST,
                                         route: format!("/channels/{channel}/invites"),
                                         body: Some(json!({
                                             "validate": null,

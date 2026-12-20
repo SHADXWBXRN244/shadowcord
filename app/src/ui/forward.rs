@@ -239,7 +239,7 @@ pub(crate) fn shared_custom_theme_message_request(
 ) -> crate::net::Request {
     crate::net::Request::Rest {
         key: None,
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/channels/{channel_id}/messages"),
         body: Some(serde_json::json!({
             "content": content,

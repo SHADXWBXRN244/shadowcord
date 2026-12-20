@@ -900,7 +900,7 @@ impl Root {
         if !patch.is_empty() {
             let _ = self.requests.send(crate::net::Request::Rest {
                 key: None,
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: "/users/@me/settings-proto/1".to_owned(),
                 body: Some(serde_json::json!({"settings": patch})),
             });
@@ -938,7 +938,7 @@ mod tests {
         assert_eq!(dc_intl::t("2m+Sqk"), "I'm not ready yet");
         let (key, pending) = lurker_join_write(42, source::CHAT_INPUT_BLOCKER);
         assert_eq!(key, "lurker:join:42");
-        assert_eq!(pending.method, reqwest::Method::PUT);
+        assert_eq!(pending.method, wreq::Method::PUT);
         assert_eq!(pending.route, "/guilds/42/members/@me?lurker=false");
     }
 }

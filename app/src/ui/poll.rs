@@ -1121,7 +1121,7 @@ impl Root {
         // `answer_ids` are the strings the selection set holds (`String(answer_id)`).
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{VOTE_KEY}{channel}:{message}")),
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/channels/{channel}/polls/{message}/answers/@me"),
             body: Some(
                 json!({"answer_ids": answers.iter().map(u64::to_string).collect::<Vec<_>>()}),
@@ -1262,7 +1262,7 @@ impl Root {
     fn poll_end_confirmed(&mut self, channel: Id, message: Id) {
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{channel}/polls/{message}/expire"),
             body: None,
         });
@@ -1680,7 +1680,7 @@ impl Root {
                 }
                 let _ = self.requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/channels/{channel}/messages"),
                     body: Some(body),
                 });

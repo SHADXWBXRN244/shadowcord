@@ -183,14 +183,14 @@ pub(crate) fn fetch_age_verification_methods_request(suspended_token: Option<&st
     if let Some(token) = suspended_token.filter(|t| !t.is_empty()) {
         Request::Rest {
             key: Some("safety-hub:age-methods".to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/age-verification/suspended/methods".to_owned(),
             body: Some(serde_json::json!({ "token": token })),
         }
     } else {
         Request::Rest {
             key: Some("safety-hub:age-methods".to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/age-verification/methods".to_owned(),
             body: None,
         }
@@ -206,7 +206,7 @@ pub(crate) fn request_age_verification_method(
     if let Some(token) = suspended_token.filter(|t| !t.is_empty()) {
         Request::Rest {
             key: Some("safety-hub:age-verify-start".to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/safety-hub/suspended/request-verification".to_owned(),
             body: Some(serde_json::json!({
                 "token": token,
@@ -217,7 +217,7 @@ pub(crate) fn request_age_verification_method(
     } else {
         Request::Rest {
             key: Some("safety-hub:age-verify-start".to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/age-verification/verify".to_owned(),
             body: Some(serde_json::json!({ "method": method as u8 })),
         }
@@ -479,14 +479,14 @@ impl Root {
         if token.is_empty() {
             let _ = self.requests.send(Request::Rest {
                 key: Some("safety-hub-me".to_owned()),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: "/safety-hub/@me".to_owned(),
                 body: None,
             });
         } else {
             let _ = self.requests.send(Request::Rest {
                 key: Some("safety-hub-suspended-me".to_owned()),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/safety-hub/suspended/@me".to_owned(),
                 body: Some(serde_json::json!({ "token": token })),
             });
@@ -503,7 +503,7 @@ impl Root {
         let token = hub.suspended_token.clone();
         let _ = self.requests.send(Request::Rest {
             key: Some("safety-hub-age-methods".to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/age-verification/suspended/methods/v2".to_owned(),
             body: Some(serde_json::json!({ "token": token })),
         });

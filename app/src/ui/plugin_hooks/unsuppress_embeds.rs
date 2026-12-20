@@ -55,7 +55,7 @@ impl Root {
         crate::plugins::note(ID);
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/channels/{}/messages/{}", message.channel_id, message.id),
             body: Some(json!({"flags": message.flags ^ SUPPRESS_EMBEDS})),
         });

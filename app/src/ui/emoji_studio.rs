@@ -993,7 +993,7 @@ impl Root {
             .requests
             .send(Request::Rest {
                 key: Some(key),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/guilds/{guild}/emojis"),
                 body: Some(serde_json::json!({
                     "image": data_uri,
@@ -1076,7 +1076,7 @@ impl Root {
                     .requests
                     .send(Request::Rest {
                         key: Some(next),
-                        method: reqwest::Method::DELETE,
+                        method: wreq::Method::DELETE,
                         route: format!("/guilds/{guild}/emojis/{original}"),
                         body: Some(serde_json::json!({"replaced_by": new_id.to_string()})),
                     })

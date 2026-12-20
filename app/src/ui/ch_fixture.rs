@@ -53,9 +53,9 @@ impl Root {
                     }
                 };
                 let method = match *method {
-                    "GET" => reqwest::Method::GET,
-                    "PATCH" => reqwest::Method::PATCH,
-                    _ => reqwest::Method::DELETE,
+                    "GET" => wreq::Method::GET,
+                    "PATCH" => wreq::Method::PATCH,
+                    _ => wreq::Method::DELETE,
                 };
                 self.fetched.remove("ch-rest");
                 let _ = self.requests.send(Request::Rest {
@@ -88,7 +88,7 @@ impl Root {
                 }
                 let _ = self.requests.send(Request::Rest {
                     key: Some("ch-post".to_owned()),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/channels/{channel}/messages"),
                     body: Some(json!({"content": text.join(" ")})),
                 });

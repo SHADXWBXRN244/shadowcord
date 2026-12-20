@@ -692,7 +692,7 @@ impl Root {
         }
         let _ = self.requests.send(crate::net::Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{channel}/greet"),
             body: Some(serde_json::json!({
                 "sticker_ids": [sticker.to_string()],

@@ -661,7 +661,7 @@ mod tests {
             TEST_MODE_KEY,
             &dc_http::Error::Status {
                 route: "/activities/1/test-mode".to_owned(),
-                status: reqwest::StatusCode::FORBIDDEN,
+                status: wreq::StatusCode::FORBIDDEN,
                 body: json!({"code": 50013, "message": "Missing access"}),
             },
         );

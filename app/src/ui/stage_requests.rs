@@ -246,7 +246,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/channels/{}/permissions/{guild}", channel.id),
             body: Some(json!({
                 "id": guild.to_string(),
@@ -261,7 +261,7 @@ impl Root {
     fn answer_hand(&mut self, guild: Id, channel: Id, user: Id, dismiss: bool) {
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}/voice-states/{user}"),
             body: Some(json!({"suppress": dismiss, "channel_id": channel.to_string()})),
         });

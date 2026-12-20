@@ -351,7 +351,7 @@ impl Root {
         let flags = me.flags & !HAS_UNREAD_URGENT_MESSAGES;
         let _ = self.requests.send(crate::net::Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: "/users/@me".to_owned(),
             body: Some(serde_json::json!({ "flags": flags })),
         });

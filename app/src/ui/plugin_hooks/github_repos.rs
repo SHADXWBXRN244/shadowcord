@@ -90,7 +90,7 @@ impl Root {
             };
             let _ = self.requests.send(Request::PluginService {
                 key: format!("{KEY_PREFIX}{user_id}"),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 url,
                 bearer: None,
                 body: ServiceBody::None,

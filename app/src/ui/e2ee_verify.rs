@@ -88,7 +88,7 @@ impl E2eeVerifyModal {
 pub(crate) fn match_public_key_request(user_id: Id, public_key: &str) -> Request {
     Request::Rest {
         key: Some(E2EE_MATCH_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/voice/{user_id}/match-public-key"),
         body: Some(json!({ "public_key": public_key, "key_version": 1 })),
     }

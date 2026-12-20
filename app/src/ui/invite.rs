@@ -411,7 +411,7 @@ impl Root {
         if self.invite_can_create() {
             let _ = self.requests.send(Request::Rest {
                 key: Some(CREATE_KEY.to_owned()),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/channels/{channel}/invites"),
                 body: Some(body),
             });
@@ -453,7 +453,7 @@ impl Root {
         );
         let _ = self.requests.send(Request::Rest {
             key: Some(CREATE_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{}/invites", invite.channel),
             body: Some(body),
         });

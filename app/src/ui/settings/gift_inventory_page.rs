@@ -42,7 +42,7 @@ pub(in crate::ui) struct PartnerRewardState {
 pub(in crate::ui) fn claim_partner_reward_request(promo_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("{PARTNER_REWARD_CLAIM_PREFIX}{promo_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/outbound-promotions/{promo_id}/claim"),
         body: Some(serde_json::json!({})),
     }
@@ -343,7 +343,7 @@ impl Root {
                                 }
                                 let _ = this.requests.send(Request::Rest {
                                     key: Some(crate::ui::nitro::GIFT_CODE_CREATE_KEY.to_owned()),
-                                    method: reqwest::Method::POST,
+                                    method: wreq::Method::POST,
                                     route: "/users/@me/entitlements/gift-codes".to_owned(),
                                     body: Some(body),
                                 });
@@ -523,7 +523,7 @@ impl Root {
                                                         crate::ui::nitro::GIFT_CODE_REVOKE_PREFIX,
                                                         code_revoke
                                                     )),
-                                                    method: reqwest::Method::DELETE,
+                                                    method: wreq::Method::DELETE,
                                                     route: format!(
                                                         "/users/@me/entitlements/gift-codes/{code_revoke}"
                                                     ),
@@ -934,7 +934,7 @@ mod tests {
             panic!("expected Rest request");
         };
         assert_eq!(key.as_deref(), Some("partner-reward-claim:promo-42"));
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/outbound-promotions/promo-42/claim");
 
         for k in ["65EEvD", "vwASIl", "8LKchl", "i2EuFO", "DF68t7"] {

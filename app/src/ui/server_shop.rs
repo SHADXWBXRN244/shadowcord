@@ -2284,7 +2284,7 @@ impl Root {
                                             let _ = this.requests.send(
                                                 crate::net::Request::Rest {
                                                     key: None,
-                                                    method: reqwest::Method::POST,
+                                                    method: wreq::Method::POST,
                                                     route: format!(
                                                         "/guilds/{gid}/products/listings/{pid}/attachments/{aid}/download"
                                                     ),

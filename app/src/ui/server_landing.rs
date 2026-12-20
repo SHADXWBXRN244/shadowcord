@@ -520,7 +520,7 @@ impl Root {
             let body = discovery.meta.patch_body();
             self.discovery_send(
                 format!("{}{guild}", super::server_discovery::SAVED_META_PREFIX),
-                reqwest::Method::PATCH,
+                wreq::Method::PATCH,
                 format!("/guilds/{guild}/discovery-metadata"),
                 Some(body),
             );
@@ -533,7 +533,7 @@ impl Root {
                 "{}{guild}",
                 super::server_discovery::SAVED_GUILD_PREFIX
             )),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}"),
             body: Some(body),
         });

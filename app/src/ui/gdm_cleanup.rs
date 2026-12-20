@@ -162,7 +162,7 @@ impl Root {
         let ids: Vec<String> = open.selected.iter().map(Id::to_string).collect();
         let _ = self.requests.send(Request::Rest {
             key: Some(LEAVE_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/users/@me/channels/bulk-leave".to_owned(),
             body: Some(serde_json::json!({ "channel_ids": ids })),
         });

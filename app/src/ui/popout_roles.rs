@@ -646,7 +646,7 @@ impl Root {
     pub(super) fn unassign_linked_role(&mut self, guild: Id, role: Id, cx: &mut Context<Self>) {
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some(format!("unassign-linked-role:{guild}:{role}")),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/users/@me/guilds/{guild}/member/role-connections/{role}"),
             body: None,
         });

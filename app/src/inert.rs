@@ -79,15 +79,15 @@ mod tests {
 
     #[test]
     fn requests_are_classified_default_deny() {
-        let method = |method: reqwest::Method| Request::Rest {
+        let method = |method: wreq::Method| Request::Rest {
             key: None,
             method,
             route: "/channels/1/messages".into(),
             body: None,
         };
-        assert_eq!(method(reqwest::Method::GET).inert(), Inert::Allow);
-        assert_eq!(method(reqwest::Method::POST).inert(), Inert::Deny);
-        assert_eq!(method(reqwest::Method::DELETE).inert(), Inert::Deny);
+        assert_eq!(method(wreq::Method::GET).inert(), Inert::Allow);
+        assert_eq!(method(wreq::Method::POST).inert(), Inert::Deny);
+        assert_eq!(method(wreq::Method::DELETE).inert(), Inert::Deny);
         let cases = [
             (
                 Request::Spotify(crate::spotify::Command::Perform {
@@ -162,7 +162,7 @@ mod tests {
             (
                 Request::Rest {
                     key: Some("quests:enroll:42".into()),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: "/quests/42/enroll".into(),
                     body: Some(serde_json::json!({"location": 11})),
                 },
@@ -171,7 +171,7 @@ mod tests {
             (
                 Request::Rest {
                     key: Some("questify:video:42".into()),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: "/quests/42/video-progress".into(),
                     body: Some(serde_json::json!({"timestamp": 10})),
                 },
@@ -180,7 +180,7 @@ mod tests {
             (
                 Request::Rest {
                     key: Some("questify:heartbeat:42".into()),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: "/quests/42/heartbeat".into(),
                     body: Some(serde_json::json!({"application_id": "1", "terminal": false})),
                 },
@@ -189,7 +189,7 @@ mod tests {
             (
                 Request::Rest {
                     key: None,
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: "/oauth2/authorize?client_id=1".into(),
                     body: Some(serde_json::json!({"authorize": true})),
                 },
@@ -198,7 +198,7 @@ mod tests {
             (
                 Request::Rest {
                     key: None,
-                    method: reqwest::Method::DELETE,
+                    method: wreq::Method::DELETE,
                     route: "/oauth2/tokens/99".into(),
                     body: None,
                 },
@@ -209,19 +209,19 @@ mod tests {
             assert_eq!(request.inert(), want, "{}", request.variant());
         }
         assert!(crate::net::refuses_in_capture(
-            &reqwest::Method::POST,
+            &wreq::Method::POST,
             "/quests/42/enroll"
         ));
         assert!(crate::net::refuses_in_capture(
-            &reqwest::Method::POST,
+            &wreq::Method::POST,
             "/quests/42/video-progress"
         ));
         assert!(crate::net::refuses_in_capture(
-            &reqwest::Method::POST,
+            &wreq::Method::POST,
             "/quests/42/heartbeat"
         ));
         assert!(!crate::net::refuses_in_capture(
-            &reqwest::Method::GET,
+            &wreq::Method::GET,
             "/quests/@me"
         ));
     }

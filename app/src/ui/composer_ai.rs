@@ -143,7 +143,7 @@ impl Root {
         self.composer_ai.busy = Some(busy);
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{KEY_PREFIX}{key}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: route.to_owned(),
             body: Some(body),
         });

@@ -116,7 +116,7 @@ impl ResearchSurveyModal {
 pub(crate) fn fetch_survey_request(survey_id: &str) -> Request {
     Request::Rest {
         key: Some(SURVEY_FETCH_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/users/@me/embedded-survey/{survey_id}"),
         body: None,
     }
@@ -126,7 +126,7 @@ pub(crate) fn fetch_survey_request(survey_id: &str) -> Request {
 pub(crate) fn submit_survey_request(survey_id: &str, values: &Value) -> Request {
     Request::Rest {
         key: Some(SURVEY_SUBMIT_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/users/@me/embedded-surveys/{survey_id}/responses"),
         body: Some(json!({ "values_json": values.to_string() })),
     }

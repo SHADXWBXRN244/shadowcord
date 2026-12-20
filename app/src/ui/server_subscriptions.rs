@@ -48,7 +48,7 @@ pub(crate) struct PendingTierChange {
 pub(crate) fn undo_plan_change_request(subscription_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("role-subs:undo-change:{subscription_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/users/@me/billing/subscriptions/{subscription_id}"),
         body: Some(serde_json::json!({ "items": [] })),
     }
@@ -86,7 +86,7 @@ pub(crate) fn show_carousel_scroll_hint(tier_count: usize, has_scrolled: bool) -
 pub(crate) fn group_listings_request(guild_id: Id) -> Request {
     Request::Rest {
         key: Some(GROUP_LISTINGS_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/guilds/{guild_id}/role-subscriptions/group-listings"),
         body: None,
     }
@@ -96,7 +96,7 @@ pub(crate) fn group_listings_request(guild_id: Id) -> Request {
 pub(crate) fn settings_request(guild_id: Id) -> Request {
     Request::Rest {
         key: Some(SUBS_SETTINGS_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/guilds/{guild_id}/role-subscriptions/settings"),
         body: None,
     }
@@ -824,7 +824,7 @@ mod tests {
         let Request::Rest { method, route, .. } = undo_plan_change_request("sub_99") else {
             panic!("expected rest");
         };
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/users/@me/billing/subscriptions/sub_99");
         assert_eq!(dc_intl::t("De4wI8"), "Undo Change");
         let text = dc_intl::format(

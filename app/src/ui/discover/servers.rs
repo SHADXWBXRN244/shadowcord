@@ -1119,7 +1119,7 @@ pub(super) fn lurk_write(id: u64, session: Option<&str>) -> (String, PendingJoin
     (
         format!("{LURK_KEY}{id}"),
         PendingJoin {
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: data::lurk_route(id, session),
             body: serde_json::json!({}),
             context: None,
@@ -1138,7 +1138,7 @@ pub(super) fn lurk_request(id: u64, session: Option<&str>) -> Request {
 fn stop_lurking_request(id: u64) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: data::stop_lurking_route(id),
         body: Some(serde_json::json!({"lurking": true})),
     }
@@ -1179,7 +1179,7 @@ mod tests {
             panic!("a rest request");
         };
         assert_eq!(key.as_deref(), Some("discover:lurk:123"));
-        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(method, wreq::Method::PUT);
         assert_eq!(route, "/guilds/123/members/@me?lurker=true&session_id=abc");
         assert_eq!(body, Some(serde_json::json!({})));
     }
@@ -1196,7 +1196,7 @@ mod tests {
             panic!("a rest request");
         };
         assert_eq!(key, None);
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert_eq!(route, "/users/@me/guilds/123");
         assert_eq!(body, Some(serde_json::json!({"lurking": true})));
         // 1 is in view, 2 has arrived and is elsewhere, 3 has not arrived yet.

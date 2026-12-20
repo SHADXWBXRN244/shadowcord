@@ -131,7 +131,7 @@ pub(in crate::ui) fn redeem_body_with_source(
 fn resolve_request(code: &str) -> Request {
     Request::Rest {
         key: Some(RESOLVE_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: resolve_route(code),
         body: None,
     }
@@ -149,7 +149,7 @@ fn redeem_request_with_source(
 ) -> Request {
     Request::Rest {
         key: Some(REDEEM_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: redeem_route(code),
         body: Some(redeem_body_with_source(channel, payment_source_id)),
     }
@@ -693,7 +693,7 @@ impl Root {
                     }
                     let pending = crate::ui::rest_captcha::PendingRestRequest {
                         key: REDEEM_KEY.to_owned(),
-                        method: reqwest::Method::POST,
+                        method: wreq::Method::POST,
                         route: redeem_route(&code),
                         body: Some(redeem_body_with_source(channel, ps_id.as_deref())),
                         rest_context: None,
@@ -1283,12 +1283,12 @@ mod tests {
             "/entitlements/gift-codes/abc?with_application=false&with_subscription_plan=true"
         );
         match resolve_request("abc") {
-            Request::Rest { method, .. } => assert_eq!(method, reqwest::Method::GET),
+            Request::Rest { method, .. } => assert_eq!(method, wreq::Method::GET),
             _ => panic!("the lookup is a REST read"),
         }
         match redeem_request("abc", None) {
             Request::Rest { method, body, .. } => {
-                assert_eq!(method, reqwest::Method::POST);
+                assert_eq!(method, wreq::Method::POST);
                 assert!(body.is_some());
             }
             _ => panic!("the redeem is a REST write"),

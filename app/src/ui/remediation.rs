@@ -30,7 +30,7 @@ impl Root {
     pub(super) fn ignore_user(&mut self, user: Id, cx: &mut Context<Self>) {
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/users/@me/relationships/{user}/ignore"),
             body: None,
         });
@@ -43,7 +43,7 @@ impl Root {
     pub(super) fn unignore_user(&mut self, user: Id, cx: &mut Context<Self>) {
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/users/@me/relationships/{user}/ignore"),
             body: None,
         });

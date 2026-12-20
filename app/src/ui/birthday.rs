@@ -743,7 +743,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{SUBMIT_KEY}{}", owner.name())),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: "/users/@me".to_owned(),
             body: Some(body),
         });

@@ -617,7 +617,7 @@ impl Root {
             let id = sound["sound_id"].as_str().unwrap_or_default().to_owned();
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{CHANGED_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}/soundboard-sounds/{id}"),
                 body: Some(rules::update_body(
                     &name,
@@ -666,7 +666,7 @@ impl Root {
                         dialog.stage = Stage::Uploading;
                         let _ = this.requests.send(Request::Rest {
                             key: Some(format!("{CHANGED_PREFIX}{guild}")),
-                            method: reqwest::Method::POST,
+                            method: wreq::Method::POST,
                             route: format!("/guilds/{guild}/soundboard-sounds"),
                             body: Some(rules::create_body(
                                 &name,
@@ -1678,7 +1678,7 @@ impl Root {
                         move |this, _, _| {
                             let _ = this.requests.send(Request::Rest {
                                 key: Some(format!("{CHANGED_PREFIX}{guild}")),
-                                method: reqwest::Method::DELETE,
+                                method: wreq::Method::DELETE,
                                 route: format!("/guilds/{guild}/soundboard-sounds/{sound}"),
                                 body: None,
                             });

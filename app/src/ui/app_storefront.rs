@@ -2036,7 +2036,7 @@ pub(crate) struct GuildSubscriptionSelectionModal {
 pub(crate) fn eligible_sub_guilds_request(app_id: &str, sku_id: &str) -> Request {
     Request::Rest {
         key: Some(ELIGIBLE_SUB_GUILDS_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!(
             "/users/@me/billing/eligible-application-subscription-guilds?application_id={app_id}&sku_id={sku_id}"
         ),

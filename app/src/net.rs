@@ -388,7 +388,7 @@ pub enum Request {
     /// with `{ok, status, body}`: `body` is the answer's JSON, else its text (`null` when there was none).
     PluginService {
         key: String,
-        method: reqwest::Method,
+        method: wreq::Method,
         url: String,
         bearer: Option<String>,
         body: ServiceBody,
@@ -398,7 +398,7 @@ pub enum Request {
     /// rather than a Bearer prefix (ReviewDB), or an empty auth header when unauthenticated.
     PluginRawService {
         key: String,
-        method: reqwest::Method,
+        method: wreq::Method,
         url: String,
         auth: Option<String>,
         body: Option<Value>,
@@ -473,7 +473,7 @@ pub enum Request {
     /// Not in the pinned client: SongSpotlight backend API call (with automatic token refresh on 401).
     PluginSongSpotlightHttp {
         key: String,
-        method: reqwest::Method,
+        method: wreq::Method,
         path: String,
         access: String,
         refresh: String,
@@ -649,13 +649,13 @@ pub enum Request {
     /// is `{"ok": bool, "status": u16, "body": <response>}`.
     Rest {
         key: Option<String>,
-        method: reqwest::Method,
+        method: wreq::Method,
         route: String,
         body: Option<Value>,
     },
     RestWithCaptcha {
         key: Option<String>,
-        method: reqwest::Method,
+        method: wreq::Method,
         route: String,
         body: Option<Value>,
         captcha: dc_http::CaptchaHeaders,
@@ -663,7 +663,7 @@ pub enum Request {
     },
     RestWithContext {
         key: Option<String>,
-        method: reqwest::Method,
+        method: wreq::Method,
         route: String,
         body: Option<Value>,
         context: Value,
@@ -770,7 +770,7 @@ pub(crate) fn is_picker_image(key: &str) -> bool {
 /// Whether a GIF provider's file at `url` never changes once published: Tenor and Giphy media, Klipy's static files,
 /// and Discord's signed proxy of them. A copy kept on disk is drawn without asking the provider again, however old.
 pub(crate) fn is_immutable_gif_url(url: &str) -> bool {
-    let Ok(parsed) = reqwest::Url::parse(url) else {
+    let Ok(parsed) = url::Url::parse(url) else {
         return false;
     };
     let Some(host) = parsed.host_str() else {
@@ -987,7 +987,7 @@ fn note_image_timing(
     started: std::time::Instant,
     answer: &Result<Result<dc_http::PublicFetch, dc_http::Error>, tokio::time::error::Elapsed>,
 ) {
-    let host = reqwest::Url::parse(url)
+    let host = url::Url::parse(url)
         .ok()
         .and_then(|parsed| parsed.host_str().map(str::to_owned))
         .unwrap_or_default();
@@ -1284,7 +1284,7 @@ pub(crate) fn is_shop_animated_url(url: &str) -> bool {
 
 /// Whether `url` points to an immutable content-addressed path on Discord's CDN.
 pub(crate) fn is_immutable_cdn_url(url: &str) -> bool {
-    let Ok(parsed) = reqwest::Url::parse(url) else {
+    let Ok(parsed) = url::Url::parse(url) else {
         return false;
     };
     let Some(host) = parsed.host_str() else {
@@ -1385,7 +1385,7 @@ fn is_settings_write(request: &Request) -> bool {
         Request::Rest { method, route, .. }
             | Request::RestWithCaptcha { method, route, .. }
             | Request::RestWithContext { method, route, .. }
-            if *method == reqwest::Method::PATCH && route == "/users/@me/settings-proto/1"
+            if *method == wreq::Method::PATCH && route == "/users/@me/settings-proto/1"
     )
 }
 
@@ -1785,8 +1785,8 @@ impl Request {
             | Request::RestWithCaptcha { method, route, .. }
             | Request::RestWithContext { method, route, .. } => {
                 // `POST /channels/{id}/post-data` is how the official forum list reads post previews; it changes nothing.
-                if method == reqwest::Method::GET
-                    || (method == reqwest::Method::POST
+                if method == wreq::Method::GET
+                    || (method == wreq::Method::POST
                         && route.starts_with("/channels/")
                         && route.ends_with("/post-data"))
                 {
@@ -1807,7 +1807,7 @@ impl Request {
             | Request::PluginSongSpotlightHttp {
                 method, exchange, ..
             } => {
-                if *method == reqwest::Method::GET && !exchange {
+                if *method == wreq::Method::GET && !exchange {
                     Inert::Allow
                 } else {
                     Inert::Deny
@@ -2006,11 +2006,11 @@ pub(crate) fn inert_refuses(request: &Request, updates: &mpsc::UnboundedSender<U
 fn account_write_refused(
     capture: bool,
     allowed: bool,
-    method: &reqwest::Method,
+    method: &wreq::Method,
     route: &str,
     body: Option<&Value>,
 ) -> bool {
-    if method == reqwest::Method::GET {
+    if method == wreq::Method::GET {
         return false;
     }
     let empty_settings = route.starts_with("/users/@me/settings-proto/")
@@ -2020,26 +2020,26 @@ fn account_write_refused(
 
 /// A harness run never rings anyone's device: `POST /channels/<id>/call/ring` and `.../call/stop-ringing` are
 /// refused here, whatever the caller checked, unless the environment says `GRAVECORD_ALLOW_RING=1`.
-fn ring_refused(capture: bool, allowed: bool, method: &reqwest::Method, route: &str) -> bool {
-    if !capture || allowed || method == reqwest::Method::GET {
+fn ring_refused(capture: bool, allowed: bool, method: &wreq::Method, route: &str) -> bool {
+    if !capture || allowed || method == wreq::Method::GET {
         return false;
     }
     let path = route.split('?').next().unwrap_or(route);
     path.ends_with("/call/ring") || path.ends_with("/call/stop-ringing")
 }
 
-fn refuses_ring(method: &reqwest::Method, route: &str) -> bool {
+fn refuses_ring(method: &wreq::Method, route: &str) -> bool {
     let allowed = std::env::var("GRAVECORD_ALLOW_RING").as_deref() == Ok("1");
     ring_refused(crate::storage::is_capture_run(), allowed, method, route)
 }
 
 /// Whether a harness run refuses this request: an account write, with no override.
 #[cfg(test)]
-pub(crate) fn refuses_in_capture(method: &reqwest::Method, route: &str) -> bool {
+pub(crate) fn refuses_in_capture(method: &wreq::Method, route: &str) -> bool {
     account_write_refused(true, false, method, route, None)
 }
 
-fn refuses_account_write(method: &reqwest::Method, route: &str, body: Option<&Value>) -> bool {
+fn refuses_account_write(method: &wreq::Method, route: &str, body: Option<&Value>) -> bool {
     let allowed = std::env::var("GRAVECORD_ALLOW_ACCOUNT_WRITE").as_deref() == Ok("1");
     account_write_refused(
         crate::storage::is_capture_run(),
@@ -2744,14 +2744,14 @@ pub(crate) fn reaction_request(
     location: &str,
     burst: bool,
     user: Option<u64>,
-) -> (reqwest::Method, String) {
+) -> (wreq::Method, String) {
     let base = format!(
         "/channels/{channel}/messages/{message}/reactions/{}",
         percent_encode(emoji)
     );
     if add {
         (
-            reqwest::Method::PUT,
+            wreq::Method::PUT,
             format!(
                 "{base}/@me?location={}&type={}",
                 percent_encode(location),
@@ -2761,7 +2761,7 @@ pub(crate) fn reaction_request(
     } else {
         let user = user.map_or_else(|| "@me".to_owned(), |user| user.to_string());
         (
-            reqwest::Method::DELETE,
+            wreq::Method::DELETE,
             format!(
                 "{base}/{}/{user}?location={}&burst={burst}",
                 u8::from(burst),
@@ -2877,7 +2877,7 @@ async fn schedule_message(
             attachments,
         })
     };
-    if refuses_account_write(&reqwest::Method::POST, ROUTE, Some(&build(Vec::new()))) {
+    if refuses_account_write(&wreq::Method::POST, ROUTE, Some(&build(Vec::new()))) {
         warn!("account write refused in this run");
         return json!({"ok": false, "status": 0, "body": null, "refused": true});
     }
@@ -3259,7 +3259,7 @@ async fn send_local(
             match context {
                 Some(context) => {
                     client
-                        .request_with_context(reqwest::Method::POST, &route, Some(&body), context)
+                        .request_with_context(wreq::Method::POST, &route, Some(&body), context)
                         .await
                 }
                 None => client.post(&route, &body).await,
@@ -3791,7 +3791,7 @@ fn dispatch_rest_request(
     updates: &mpsc::UnboundedSender<Update>,
     mut settings_write: Option<SettingsWrite>,
     key: Option<String>,
-    method: reqwest::Method,
+    method: wreq::Method,
     route: String,
     body: Option<Value>,
     captcha: Option<dc_http::CaptchaHeaders>,
@@ -4285,7 +4285,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                         Some(context) => {
                             client
                                 .request_with_context(
-                                    reqwest::Method::POST,
+                                    wreq::Method::POST,
                                     &route,
                                     Some(&body),
                                     context,
@@ -4363,7 +4363,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                     let route = format!("/channels/{channel}/messages/{message}");
                     let body = json!({"content": content});
                     let report = match client
-                        .request(reqwest::Method::PATCH, &route, Some(&body))
+                        .request(wreq::Method::PATCH, &route, Some(&body))
                         .await
                     {
                         Ok(value) => json!({"ok": true, "status": 200, "body": value}),
@@ -4385,7 +4385,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
             Request::Delete { channel, message } => {
                 tokio::spawn(async move {
                     let route = format!("/channels/{channel}/messages/{message}");
-                    if let Err(error) = client.request(reqwest::Method::DELETE, &route, None).await
+                    if let Err(error) = client.request(wreq::Method::DELETE, &route, None).await
                     {
                         warn!("deleting failed: {error}");
                     }
@@ -4406,7 +4406,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                         json!({"token": null, "last_viewed": last_viewed})
                     };
                     if let Err(error) = client
-                        .request(reqwest::Method::POST, &route, Some(&body))
+                        .request(wreq::Method::POST, &route, Some(&body))
                         .await
                     {
                         warn!("ack failed: {error}");
@@ -4427,10 +4427,10 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                             body["due_at"] = json!(due_at);
                         }
                         client
-                            .request(reqwest::Method::PUT, &route, Some(&body))
+                            .request(wreq::Method::PUT, &route, Some(&body))
                             .await
                     } else {
-                        client.request(reqwest::Method::DELETE, &route, None).await
+                        client.request(wreq::Method::DELETE, &route, None).await
                     };
                     if let Err(error) = result {
                         warn!("saving failed: {error}");
@@ -4444,7 +4444,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
             }
             Request::GuildSettings { body } => {
                 if refuses_account_write(
-                    &reqwest::Method::PATCH,
+                    &wreq::Method::PATCH,
                     "/users/@me/guilds/settings",
                     Some(&body),
                 ) {
@@ -4454,7 +4454,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                 tokio::spawn(async move {
                     if let Err(error) = client
                         .request(
-                            reqwest::Method::PATCH,
+                            wreq::Method::PATCH,
                             "/users/@me/guilds/settings",
                             Some(&body),
                         )
@@ -4466,7 +4466,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
             }
             Request::DmSettings { body } => {
                 if refuses_account_write(
-                    &reqwest::Method::PATCH,
+                    &wreq::Method::PATCH,
                     "/users/@me/guilds/@me/settings",
                     Some(&body),
                 ) {
@@ -4476,7 +4476,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                 tokio::spawn(async move {
                     if let Err(error) = client
                         .request(
-                            reqwest::Method::PATCH,
+                            wreq::Method::PATCH,
                             "/users/@me/guilds/@me/settings",
                             Some(&body),
                         )
@@ -4695,7 +4695,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
             Request::Interaction { body } => {
                 tokio::spawn(async move {
                     if let Err(error) = client
-                        .request(reqwest::Method::POST, "/interactions", Some(&body))
+                        .request(wreq::Method::POST, "/interactions", Some(&body))
                         .await
                     {
                         warn!("interaction failed: {error}");
@@ -4710,9 +4710,9 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                 tokio::spawn(async move {
                     let route = format!("/channels/{channel}/messages/pins/{message}");
                     let method = if pin {
-                        reqwest::Method::PUT
+                        wreq::Method::PUT
                     } else {
-                        reqwest::Method::DELETE
+                        wreq::Method::DELETE
                     };
                     if let Err(error) = client.request(method, &route, None).await {
                         warn!("pinning failed: {error}");
@@ -4747,7 +4747,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
             Request::Typing { channel } => {
                 tokio::spawn(async move {
                     let route = format!("/channels/{channel}/typing");
-                    match client.request(reqwest::Method::POST, &route, None).await {
+                    match client.request(wreq::Method::POST, &route, None).await {
                         Ok(body) => {
                             for (field, kind) in [
                                 (
@@ -4836,7 +4836,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                                 &error,
                                 dc_http::Error::Status { status, .. }
                                     if expected_empty_reply(
-                                        &reqwest::Method::GET,
+                                        &wreq::Method::GET,
                                         &route,
                                         status.as_u16(),
                                     )
@@ -4970,7 +4970,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                 target,
             } => {
                 if crate::inert::on()
-                    || refuses_account_write(&reqwest::Method::POST, "/oauth2/authorize", None)
+                    || refuses_account_write(&wreq::Method::POST, "/oauth2/authorize", None)
                 {
                     warn!("quest activity auto-complete refused in this run");
                     let _ = updates.send(Update::Fetched {
@@ -6239,8 +6239,8 @@ async fn refresh_discord_attachment_url(client: &dc_http::Client, url: &str) -> 
 /// A 404 the official client takes as an empty result and does not report: a user with no note
 /// (`USER_NOTE_UPDATE` with no note), a guild with no welcome screen, an application command index that is not
 /// there, and the saved messages of an account without them (`SAVED_MESSAGES_UPDATE` with nothing).
-pub(crate) fn expected_empty_reply(method: &reqwest::Method, route: &str, status: u16) -> bool {
-    if status != 404 || method != reqwest::Method::GET {
+pub(crate) fn expected_empty_reply(method: &wreq::Method, route: &str, status: u16) -> bool {
+    if status != 404 || method != wreq::Method::GET {
         return false;
     }
     let path = route.split('?').next().unwrap_or(route);
@@ -6332,7 +6332,7 @@ pub enum ServicePart {
 /// Not in the pinned client: a plugin service call (`Request::PluginService`). A Discord address is refused, so a
 /// service token never reaches Discord and the account's never leaves for the service.
 async fn plugin_service(
-    method: reqwest::Method,
+    method: wreq::Method,
     url: &str,
     bearer: Option<String>,
     body: ServiceBody,
@@ -6343,7 +6343,7 @@ async fn plugin_service(
     }
     let mut request = dc_http::plain::client()
         .request(method, dc_proto::replay::rewrite(url).as_ref())
-        .header(reqwest::header::ACCEPT, "application/json, text/plain");
+        .header(wreq::header::ACCEPT, "application/json, text/plain");
     if let Some(bearer) = bearer {
         request = request.bearer_auth(bearer);
     }
@@ -6351,7 +6351,7 @@ async fn plugin_service(
         ServiceBody::None => request,
         ServiceBody::Json(value) => request.json(&value),
         ServiceBody::Form(parts) => {
-            let mut form = reqwest::multipart::Form::new();
+            let mut form = wreq::multipart::Form::new();
             for (name, part) in parts {
                 form = match part {
                     ServicePart::Text(text) => form.text(name, text),
@@ -6366,7 +6366,7 @@ async fn plugin_service(
                             warn!("plugin service file not read");
                             return json!({"ok": false, "status": 0, "body": null});
                         };
-                        let Ok(part) = reqwest::multipart::Part::bytes(bytes)
+                        let Ok(part) = wreq::multipart::Part::bytes(bytes)
                             .file_name(file)
                             .mime_str(&mime)
                         else {
@@ -6865,7 +6865,7 @@ async fn quest_activity_complete_flow(
         let location = auth_resp["location"]
             .as_str()
             .ok_or_else(|| "oauth2 authorize returned no redirect location".to_owned())?;
-        let auth_code = reqwest::Url::parse(location)
+        let auth_code = url::Url::parse(location)
             .ok()
             .and_then(|url| {
                 url.query_pairs()
@@ -6917,7 +6917,7 @@ async fn quest_activity_complete_flow(
     {
         let _ = client
             .request(
-                reqwest::Method::DELETE,
+                wreq::Method::DELETE,
                 &format!("/oauth2/tokens/{grant_id}"),
                 None,
             )
@@ -6963,9 +6963,9 @@ async fn translate_ext(
                 deepl_request(service == TranslateService::DeeplPro, source, target, text);
             let req = dc_http::plain::client()
                 .post(dc_proto::replay::rewrite(url).as_ref())
-                .header(reqwest::header::ACCEPT, "application/json")
+                .header(wreq::header::ACCEPT, "application/json")
                 .header(
-                    reqwest::header::AUTHORIZATION,
+                    wreq::header::AUTHORIZATION,
                     format!("DeepL-Auth-Key {}", secret.trim()),
                 )
                 .json(&payload);
@@ -6996,9 +6996,9 @@ async fn translate_ext(
             let (url, payload) = kagi_request(source, target, text);
             let req = dc_http::plain::client()
                 .post(dc_proto::replay::rewrite(url).as_ref())
-                .header(reqwest::header::ACCEPT, "application/json")
+                .header(wreq::header::ACCEPT, "application/json")
                 .header(
-                    reqwest::header::COOKIE,
+                    wreq::header::COOKIE,
                     format!("kagi_session={}", secret.trim()),
                 )
                 .json(&payload);
@@ -7021,7 +7021,7 @@ async fn translate_ext(
 }
 
 async fn plugin_raw_service(
-    method: reqwest::Method,
+    method: wreq::Method,
     url: &str,
     auth: Option<String>,
     body: Option<Value>,
@@ -7032,11 +7032,11 @@ async fn plugin_raw_service(
     }
     let mut request = dc_http::plain::client()
         .request(method, dc_proto::replay::rewrite(url).as_ref())
-        .header(reqwest::header::ACCEPT, "application/json, text/plain");
+        .header(wreq::header::ACCEPT, "application/json, text/plain");
     if let Some(auth) = auth
         && !auth.is_empty()
     {
-        request = request.header(reqwest::header::AUTHORIZATION, auth);
+        request = request.header(wreq::header::AUTHORIZATION, auth);
     }
     if let Some(body) = body {
         request = request.json(&body);
@@ -7100,7 +7100,7 @@ async fn add_attachments(
     let route = format!("/channels/{channel}/messages/{message}");
     match client
         .request(
-            reqwest::Method::PATCH,
+            wreq::Method::PATCH,
             &route,
             Some(&json!({"attachments": all})),
         )
@@ -7193,7 +7193,7 @@ async fn fetch_rich_presence_json(url: &str, headers: &[(String, String)]) -> Va
     let rewritten = dc_proto::replay::rewrite(url);
     let mut req = dc_http::plain::client()
         .get(rewritten.as_ref())
-        .header(reqwest::header::ACCEPT, "application/json");
+        .header(wreq::header::ACCEPT, "application/json");
     for (k, v) in headers {
         if !k.trim().is_empty() && !v.trim().is_empty() {
             req = req.header(k.as_str(), v.as_str());
@@ -7253,7 +7253,7 @@ async fn fetch_line_sticker_page(url: &str) -> Value {
     let res = match dc_http::plain::client()
         .get(rewritten.as_ref())
         .header(
-            reqwest::header::USER_AGENT,
+            wreq::header::USER_AGENT,
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         )
         .send()
@@ -7274,13 +7274,19 @@ async fn fetch_line_sticker_page(url: &str) -> Value {
 
 async fn fetch_music_lyrics(artist: &str, title: &str, translate_to: Option<&str>) -> Value {
     let rewritten = dc_proto::replay::rewrite("https://lyrica.thororen.com/lyrics/");
-    let res = match dc_http::plain::client()
-        .get(rewritten.as_ref())
-        .query(&[
+    let lyrica_url = match url::Url::parse_with_params(
+        rewritten.as_ref(),
+        &[
             ("artist", artist),
             ("song", title),
             ("timestamps", "true"),
-        ])
+        ],
+    ) {
+        Ok(u) => u,
+        Err(err) => return json!({"ok": false, "error": err.to_string()}),
+    };
+    let res = match dc_http::plain::client()
+        .get(lyrica_url.as_str())
         .send()
         .await
     {
@@ -7311,15 +7317,18 @@ async fn fetch_music_lyrics(artist: &str, title: &str, translate_to: Option<&str
             .collect::<Vec<_>>()
             .join("\n");
         if !joined.trim().is_empty()
-            && let Ok(tr_res) = dc_http::plain::client()
-                .get(gtx_url.as_ref())
-                .query(&[
+            && let Ok(tr_url) = url::Url::parse_with_params(
+                gtx_url.as_ref(),
+                &[
                     ("client", "gtx"),
                     ("sl", "auto"),
                     ("tl", target_lang),
                     ("dt", "t"),
-                    ("q", &joined),
-                ])
+                    ("q", joined.as_str()),
+                ],
+            )
+            && let Ok(tr_res) = dc_http::plain::client()
+                .get(tr_url.as_str())
                 .send()
                 .await
             && tr_res.status().is_success()
@@ -7490,8 +7499,8 @@ async fn fetch_sekai_fonts(urls: &[String]) -> Value {
 }
 
 async fn song_spotlight_send_once(
-    client: &reqwest::Client,
-    method: reqwest::Method,
+    client: &wreq::Client,
+    method: wreq::Method,
     url: &str,
     access: &str,
     body: Option<&Value>,
@@ -7516,7 +7525,7 @@ async fn song_spotlight_send_once(
         .map(|s| s.to_owned());
     let last_mod = res
         .headers()
-        .get(reqwest::header::LAST_MODIFIED)
+        .get(wreq::header::LAST_MODIFIED)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_owned());
     let text = res.text().await.map_err(|e| e.to_string())?;
@@ -7524,7 +7533,7 @@ async fn song_spotlight_send_once(
 }
 
 async fn song_spotlight_http(
-    method: reqwest::Method,
+    method: wreq::Method,
     path: &str,
     access: &str,
     refresh: &str,
@@ -7603,7 +7612,7 @@ mod reaction_request_tests {
     #[test]
     fn adding_puts_the_account_s_own_reaction() {
         let (method, route) = reaction_request(1, 2, "blob:9", true, "Message", false, None);
-        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(method, wreq::Method::PUT);
         assert_eq!(
             route,
             "/channels/1/messages/2/reactions/blob:9/@me?location=Message&type=0"
@@ -7613,7 +7622,7 @@ mod reaction_request_tests {
     #[test]
     fn removing_deletes_on_the_typed_route() {
         let (method, route) = reaction_request(1, 2, "\u{1f602}", false, "Message", true, None);
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert_eq!(
             route,
             "/channels/1/messages/2/reactions/%F0%9F%98%82/1/@me?location=Message&burst=true"
@@ -7911,7 +7920,7 @@ mod tests {
     #[test]
     fn missing_notes_screens_and_indexes_are_not_failures() {
         use super::expected_empty_reply as empty;
-        let get = reqwest::Method::GET;
+        let get = wreq::Method::GET;
         assert!(empty(&get, "/users/@me/notes/1", 404));
         assert!(empty(&get, "/guilds/1/welcome-screen", 404));
         assert!(empty(&get, "/channels/1/application-command-index", 404));
@@ -7925,7 +7934,7 @@ mod tests {
         assert!(!empty(&get, "/users/@me/notes/1", 403));
         assert!(!empty(&get, "/channels/1/messages", 404));
         assert!(!empty(
-            &reqwest::Method::PATCH,
+            &wreq::Method::PATCH,
             "/guilds/1/welcome-screen",
             404
         ));
@@ -8227,14 +8236,14 @@ Connection: close
         account_write_refused, fetch_failure, guild_member_requests, is_fetch_failure,
         percent_encode, send_body,
     };
-    use reqwest::Method;
+    use wreq::Method;
     use serde_json::json;
 
     #[test]
     fn every_failed_fetch_has_one_shape_and_keeps_the_flags_old_readers_use() {
         let status = |code: u16, body| dc_http::Error::Status {
             route: "/x".into(),
-            status: reqwest::StatusCode::from_u16(code).unwrap(),
+            status: wreq::StatusCode::from_u16(code).unwrap(),
             body,
         };
         let plain = fetch_failure("guild-nav:events:1", &status(403, json!({"message":"no"})));
@@ -8681,7 +8690,7 @@ mod fetch_failure_tests {
     fn invite_failure_keeps_ban_reason_without_leaking_the_error_body() {
         let error = |code| Error::Status {
             route: "/invites/fixture".into(),
-            status: reqwest::StatusCode::FORBIDDEN,
+            status: wreq::StatusCode::FORBIDDEN,
             body: json!({"code": code, "message": "not rendered"}),
         };
         let kept = |key, error| {
@@ -8753,7 +8762,7 @@ mod download_tests {
 #[cfg(test)]
 mod ring_tests {
     use super::ring_refused;
-    use reqwest::Method;
+    use wreq::Method;
 
     #[test]
     fn a_harness_run_never_rings_unless_the_environment_allows_it() {
@@ -8788,7 +8797,7 @@ async fn webhook_demo(client: &dc_http::Client, channel: u64) -> Value {
     }
     let made = client
         .request(
-            reqwest::Method::POST,
+            wreq::Method::POST,
             &format!("/channels/{channel}/webhooks"),
             Some(&json!({"name": "Components fixture"})),
         )
@@ -8817,7 +8826,7 @@ async fn webhook_demo(client: &dc_http::Client, channel: u64) -> Value {
         }
     }
     let _ = client
-        .request(reqwest::Method::DELETE, &format!("/webhooks/{id}"), None)
+        .request(wreq::Method::DELETE, &format!("/webhooks/{id}"), None)
         .await;
     json!({"ok": true, "ids": ids})
 }
@@ -8826,7 +8835,7 @@ async fn webhook_demo(client: &dc_http::Client, channel: u64) -> Value {
 /// the one given when a request fails.
 async fn resolve_redirect(url: &str) -> String {
     let Ok(client) = dc_http::plain::builder()
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(wreq::redirect::Policy::none())
         .build()
     else {
         return url.to_owned();
@@ -8838,12 +8847,12 @@ async fn resolve_redirect(url: &str) -> String {
         };
         let Some(next) = response
             .headers()
-            .get(reqwest::header::LOCATION)
+            .get(wreq::header::LOCATION)
             .and_then(|value| value.to_str().ok())
         else {
             break;
         };
-        current = match reqwest::Url::parse(&current).and_then(|base| base.join(next)) {
+        current = match url::Url::parse(&current).and_then(|base| base.join(next)) {
             Ok(joined) => joined.to_string(),
             Err(_) => break,
         };

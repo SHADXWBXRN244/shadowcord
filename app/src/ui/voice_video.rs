@@ -3167,7 +3167,7 @@ impl Root {
             ) {
                 let _ = self.requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/streams/{key}/notify"),
                     body: None,
                 });

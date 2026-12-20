@@ -601,7 +601,7 @@ impl Root {
         };
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}/voice-states/@me"),
             body: Some(serde_json::json!({
                 "suppress": decline,
@@ -933,7 +933,7 @@ impl Root {
                             // `OE` of module 849736: `DELETE /stage-instances/<channel>`, then the disconnect.
                             let _ = this.requests.send(Request::Rest {
                                 key: None,
-                                method: reqwest::Method::DELETE,
+                                method: wreq::Method::DELETE,
                                 route: format!("/stage-instances/{channel}"),
                                 body: None,
                             });

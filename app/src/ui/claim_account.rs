@@ -75,7 +75,7 @@ pub(super) struct ClaimBeforePurchaseModal {
 pub fn claim_account_request(email: &str, password: &str) -> Request {
     Request::Rest {
         key: Some(CLAIM_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: "/users/@me".to_owned(),
         body: Some(json!({
             "email": email,
@@ -867,7 +867,7 @@ mod tests {
             panic!("expected Rest");
         };
         assert_eq!(key.as_deref(), Some(CLAIM_KEY));
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/users/@me");
         assert_eq!(body.unwrap()["email"], "a@b.co");
     }

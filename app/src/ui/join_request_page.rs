@@ -74,7 +74,7 @@ pub(crate) fn reject_join_request(
     });
     crate::net::Request::Rest {
         key: Some(format!("{ACTION_KEY_PREFIX}{request_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/guilds/{guild_id}/requests/{request_id}"),
         body: Some(serde_json::json!({
             "action": "REJECTED",
@@ -871,7 +871,7 @@ impl Root {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let _ = this.requests.send(crate::net::Request::Rest {
                             key: Some(format!("join-request-action:{req_id_approve}")),
-                            method: reqwest::Method::PATCH,
+                            method: wreq::Method::PATCH,
                             route: format!("/guilds/{guild_id}/requests/{req_id_approve}"),
                             body: Some(serde_json::json!({ "action": "APPROVED" })),
                         });
@@ -1043,7 +1043,7 @@ mod tests {
             panic!("expected Rest");
         };
         assert_eq!(key.as_deref(), Some("join-request-action:req-7"));
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/guilds/42/requests/req-7");
         assert_eq!(
             body.as_ref().and_then(|b| b["rejection_reason"].as_str()),

@@ -453,7 +453,7 @@ pub(in crate::ui) fn data_url(path: &Path, bytes: &[u8]) -> String {
 pub(in crate::ui) fn upload_request(asset: String, in_modal: bool) -> Request {
     Request::Rest {
         key: Some(format!("{UPLOAD_KEY}{}", u8::from(in_modal))),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: ASSETS_ROUTE.to_owned(),
         body: Some(json!({"type": TYPE_BACKGROUND, "asset": asset})),
     }
@@ -463,7 +463,7 @@ pub(in crate::ui) fn upload_request(asset: String, in_modal: bool) -> Request {
 pub(in crate::ui) fn delete_request(id: u64) -> Request {
     Request::Rest {
         key: Some(format!("{DELETE_KEY}{id}")),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("{ASSETS_ROUTE}/{id}"),
         body: None,
     }
@@ -473,7 +473,7 @@ pub(in crate::ui) fn delete_request(id: u64) -> Request {
 pub(in crate::ui) fn last_used_request(id: u64) -> Request {
     Request::Rest {
         key: Some(LAST_USED_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("{ASSETS_ROUTE}/{id}/last-used"),
         body: None,
     }
@@ -483,7 +483,7 @@ pub(in crate::ui) fn last_used_request(id: u64) -> Request {
 pub(in crate::ui) fn list_request() -> Request {
     Request::Rest {
         key: Some(ASSETS_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: ASSETS_ROUTE.to_owned(),
         body: None,
     }
@@ -898,7 +898,7 @@ impl Root {
         self.voice.camera.background.writes_sent += 1;
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: "/users/@me/settings-proto/1".to_owned(),
             body: Some(json!({"settings": patch})),
         });
@@ -2203,7 +2203,7 @@ mod tests {
         else {
             panic!("a REST request");
         };
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/users/@me/video-filters/assets");
         // `last_used` is undefined in `F9` and so not in the JSON.
         assert_eq!(body, Some(json!({"type": 0, "asset": url})));
@@ -2218,7 +2218,7 @@ mod tests {
             last_used_request(5),
             Request::Rest {
                 key: None,
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: "/users/@me/settings-proto/1".to_owned(),
                 body: Some(json!({"settings": "KgA="})),
             },
@@ -2232,7 +2232,7 @@ mod tests {
         };
         assert_eq!(
             (method, route.as_str()),
-            (reqwest::Method::DELETE, "/users/@me/video-filters/assets/5")
+            (wreq::Method::DELETE, "/users/@me/video-filters/assets/5")
         );
         let Request::Rest { route, .. } = last_used_request(5) else {
             panic!("a REST request");

@@ -7936,7 +7936,7 @@ impl Root {
                 } else {
                     let _ = self.requests.send(Request::Rest {
                         key: None,
-                        method: reqwest::Method::PATCH,
+                        method: wreq::Method::PATCH,
                         route: "/users/@me/badges/settings".to_owned(),
                         body: Some(json!({ "display_order": self.context.badge_display_order })),
                     });
@@ -7955,7 +7955,7 @@ impl Root {
                 } else {
                     let _ = self.requests.send(Request::Rest {
                         key: None,
-                        method: reqwest::Method::PATCH,
+                        method: wreq::Method::PATCH,
                         route: "/users/@me/badges/settings".to_owned(),
                         body: Some(json!({ "display_order": self.context.badge_display_order })),
                     });
@@ -7978,7 +7978,7 @@ impl Root {
                 } else {
                     let _ = self.requests.send(Request::Rest {
                         key: None,
-                        method: reqwest::Method::PATCH,
+                        method: wreq::Method::PATCH,
                         route: "/users/@me/badges/settings".to_owned(),
                         body: Some(json!({ "hidden_badges": self.context.badge_hidden_badges })),
                     });
@@ -7998,7 +7998,7 @@ impl Root {
                 } else {
                     let _ = self.requests.send(Request::Rest {
                         key: None,
-                        method: reqwest::Method::PATCH,
+                        method: wreq::Method::PATCH,
                         route: "/users/@me/badges/settings".to_owned(),
                         body: Some(json!({ "hidden_badges": self.context.badge_hidden_badges })),
                     });
@@ -8174,7 +8174,7 @@ impl Root {
             (Act::ClearStatus, Target::OverlayVoiceChannel(channel)) => {
                 let _ = self.requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::PUT,
+                    method: wreq::Method::PUT,
                     route: format!("/channels/{channel}/voice-status"),
                     body: Some(json!({"status": ""})),
                 });
@@ -8321,7 +8321,7 @@ impl Root {
                     if attachment_url_needs_refresh(&url, now_secs) {
                         let _ = self.requests.send(Request::Rest {
                             key: Some(format!("attachment-refresh:{url}")),
-                            method: reqwest::Method::POST,
+                            method: wreq::Method::POST,
                             route: "/attachments/refresh-urls".to_owned(),
                             body: Some(serde_json::json!({ "attachment_urls": [url] })),
                         });
@@ -8518,7 +8518,7 @@ impl Root {
                     });
                     let _ = self.requests.send(Request::Rest {
                         key: None,
-                        method: reqwest::Method::POST,
+                        method: wreq::Method::POST,
                         route: format!("/guilds/{guild}/channels"),
                         body: Some(body),
                     });
@@ -8605,7 +8605,7 @@ impl Root {
                     .is_none_or(|known| known.invitable);
                 let _ = self.requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::PATCH,
+                    method: wreq::Method::PATCH,
                     route: format!("/channels/{thread}"),
                     body: Some(serde_json::json!({ "invitable": !invitable })),
                 });
@@ -8651,7 +8651,7 @@ impl Root {
             (Act::JoinThread, Target::Thread(thread)) => {
                 let _ = self.requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/channels/{thread}/thread-members/@me?location=Context%20Menu"),
                     body: None,
                 });
@@ -8659,7 +8659,7 @@ impl Root {
             (Act::LeaveThread, Target::Thread(thread)) => {
                 let _ = self.requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::DELETE,
+                    method: wreq::Method::DELETE,
                     route: format!("/channels/{thread}/thread-members/@me"),
                     body: None,
                 });
@@ -10031,7 +10031,7 @@ impl Root {
         super::actions::log_effect("Move to", "PATCH /guilds/{id}/channels", body.len());
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}/channels"),
             body: Some(json!(body)),
         });

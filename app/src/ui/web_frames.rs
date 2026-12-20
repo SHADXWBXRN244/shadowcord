@@ -605,7 +605,7 @@ const MAX_SPOTIFY_FALLBACKS: usize = 5;
 /// Parses a `https://open.spotify.com/...` URL into its Spotify embed URL and height (`M0` / `K` of modules
 /// 272984 & 265705), stripping `/intl-xx/` locale prefixes and handling `user/<name>/playlist/<id>` paths.
 pub(super) fn spotify_embed_from_url(url: &str) -> Option<(String, f32)> {
-    let parsed = reqwest::Url::parse(url).ok()?;
+    let parsed = url::Url::parse(url).ok()?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return None;
     }

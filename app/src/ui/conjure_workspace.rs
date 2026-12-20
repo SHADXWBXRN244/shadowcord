@@ -209,7 +209,7 @@ pub(crate) enum ConjureSharedProjectStatus {
 pub(crate) fn conjure_project_limit_request() -> Request {
     Request::Rest {
         key: Some("conjure:project-limit".to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: "/conjure/project-limit".to_owned(),
         body: None,
     }
@@ -220,7 +220,7 @@ pub(crate) fn conjure_project_limit_request() -> Request {
 pub(crate) fn conjure_project_fetch_request(project_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("conjure:project:{project_id}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/conjure/projects/{project_id}"),
         body: None,
     }
@@ -311,7 +311,7 @@ pub(crate) fn conjure_patch_notes_send_request(
     };
     Request::Rest {
         key: Some(format!("conjure:patch-notes:{channel_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/channels/{channel_id}/messages"),
         body: Some(json!({ "content": content })),
     }
@@ -327,7 +327,7 @@ pub(crate) fn conjure_create_remix_request(
 ) -> Request {
     Request::Rest {
         key: Some(format!("conjure:create-remix:{remix_source_project_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/conjure/projects".to_owned(),
         body: Some(json!({
             "name": name.trim(),
@@ -344,7 +344,7 @@ pub(crate) fn conjure_create_remix_request(
 pub(crate) fn conjure_ws_ticket_request(project_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("conjure:ws-ticket:{project_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/conjure/projects/{project_id}/ws-ticket"),
         body: None,
     }
@@ -363,7 +363,7 @@ pub(crate) fn conjure_install_scope_request(
     }
     Request::Rest {
         key: Some(format!("conjure:install-scope:{project_id}")),
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/conjure/projects/{project_id}/install-scope"),
         body: Some(body),
     }
@@ -374,7 +374,7 @@ pub(crate) fn conjure_install_scope_request(
 pub(crate) fn conjure_preview_dm_request(project_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("conjure:preview-dm:{project_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/conjure/projects/{project_id}/preview-dm"),
         body: None,
     }
@@ -2568,12 +2568,12 @@ mod tests {
         assert!(matches!(
             conjure_project_limit_request(),
             Request::Rest { method, route, .. }
-                if method == reqwest::Method::GET && route == "/conjure/project-limit"
+                if method == wreq::Method::GET && route == "/conjure/project-limit"
         ));
         assert!(matches!(
             conjure_project_fetch_request("proj-1"),
             Request::Rest { method, route, .. }
-                if method == reqwest::Method::GET && route == "/conjure/projects/proj-1"
+                if method == wreq::Method::GET && route == "/conjure/projects/proj-1"
         ));
     }
 }

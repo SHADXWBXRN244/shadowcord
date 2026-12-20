@@ -162,7 +162,7 @@ impl Root {
         let body = duplicate_body(&clipped, &overwrites, copy_permissions);
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild_id}/channels"),
             body: Some(body),
         });

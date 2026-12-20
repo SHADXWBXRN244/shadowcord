@@ -35,7 +35,7 @@ fn patch(user: Id, key: String, nickname: Option<&str>, writes_allowed: bool) ->
     }
     Some(Request::Rest {
         key: Some(key),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/users/@me/relationships/{user}"),
         body: Some(json!({"nickname": nickname})),
     })
@@ -371,7 +371,7 @@ mod tests {
                 panic!("missing PATCH")
             };
             assert_eq!(key.as_deref(), Some("response-key"));
-            assert_eq!(method, reqwest::Method::PATCH);
+            assert_eq!(method, wreq::Method::PATCH);
             assert_eq!(route, "/users/@me/relationships/41");
             assert_eq!(body, Some(json!({"nickname":nickname})));
             assert!(patch(41, "response-key".into(), nickname, false).is_none());

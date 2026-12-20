@@ -1470,7 +1470,7 @@ impl Root {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let _ = this.requests.send(crate::net::Request::Rest {
                                 key: Some("quests:bounty-dismiss".to_owned()),
-                                method: reqwest::Method::POST,
+                                method: wreq::Method::POST,
                                 route: format!("/quests/creatives/{bounty_id}/dismiss"),
                                 body: Some(serde_json::json!({ "ad_creative_type": "BOUNTY" })),
                             });

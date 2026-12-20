@@ -923,7 +923,7 @@ impl Root {
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(CREATE_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/users/@me/scheduled-messages".to_owned(),
             body: Some(scheduled_poll_body(channel, &timestamp, poll)),
         });
@@ -934,7 +934,7 @@ impl Root {
         self.stores.scheduled_messages.fetch_start();
         let _ = self.requests.send(Request::Rest {
             key: Some(FETCH_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: "/users/@me/scheduled-messages".to_owned(),
             body: None,
         });
@@ -1069,7 +1069,7 @@ impl Root {
         self.stores.scheduled_messages.removal_start(id);
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{SEND_NOW_KEY}{id}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/users/@me/scheduled-messages/{id}/send"),
             body: None,
         });
@@ -1081,7 +1081,7 @@ impl Root {
         self.stores.scheduled_messages.removal_start(id);
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{DELETE_KEY}{id}")),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/users/@me/scheduled-messages/{id}"),
             body: None,
         });
@@ -1224,7 +1224,7 @@ impl Root {
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{UPDATE_KEY}{operation}:{id}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/users/@me/scheduled-messages/{id}"),
             body: Some(update_scheduled_payload(scheduled_timestamp, content)),
         });
@@ -1433,7 +1433,7 @@ impl Root {
         self.stores.scheduled_messages.removal_start(id);
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{DELETE_KEY}{id}")),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/users/@me/scheduled-messages/{id}"),
             body: None,
         });

@@ -67,7 +67,7 @@ pub(crate) fn update_guild_room_request(
 ) -> Request {
     Request::Rest {
         key: Some(format!("guild-room:update:{guild_id}:{channel_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild_id}/rooms/{channel_id}/update"),
         body: Some(json!({ "background": background as u8 })),
     }
@@ -107,7 +107,7 @@ pub(crate) fn update_guild_room_seat_request(
 ) -> Request {
     Request::Rest {
         key: Some(format!("guild-room:seat:{guild_id}:{channel_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild_id}/rooms/{channel_id}/update"),
         body: Some(json!({
             "user_position": { "x": x_pct, "y": y_pct },
@@ -235,7 +235,7 @@ pub(crate) fn format_boost_price(boost_price: u32) -> String {
 pub(crate) fn fetch_guild_space_request(guild_id: Id) -> Request {
     Request::Rest {
         key: Some(format!("guild-space:get:{guild_id}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/guilds/{guild_id}/space"),
         body: None,
     }
@@ -261,7 +261,7 @@ pub(crate) fn save_guild_space_request(state: &GuildSpaceState) -> Request {
         .collect();
     Request::Rest {
         key: Some(format!("guild-space:put:{}", state.guild_id)),
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/guilds/{}/space", state.guild_id),
         body: Some(json!({
             "header": { "custom_banner": state.has_custom_banner },
@@ -273,7 +273,7 @@ pub(crate) fn save_guild_space_request(state: &GuildSpaceState) -> Request {
 pub(crate) fn publish_guild_space_request(guild_id: Id) -> Request {
     Request::Rest {
         key: Some(format!("guild-space:publish:{guild_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/guilds/{guild_id}/space/settings"),
         body: Some(json!({ "publish_status": "PUBLISHED" })),
     }
@@ -282,7 +282,7 @@ pub(crate) fn publish_guild_space_request(guild_id: Id) -> Request {
 pub(crate) fn fetch_guild_space_catalog_request(guild_id: Id) -> Request {
     Request::Rest {
         key: Some(format!("guild-space:catalog:{guild_id}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/guilds/{guild_id}/space/widgets/catalog"),
         body: None,
     }
@@ -293,7 +293,7 @@ pub(crate) fn hydrate_guild_space_widgets_request(guild_id: Id, widget_ids: &[&s
     let joined = widget_ids.join(",");
     Request::Rest {
         key: Some(format!("guild-space:hydrate:{guild_id}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/guilds/{guild_id}/space/widgets/hydrate?widget_ids={joined}"),
         body: None,
     }
@@ -1722,7 +1722,7 @@ mod tests {
         else {
             panic!("expected Rest");
         };
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/guilds/11/rooms/22/update");
         assert_eq!(body.unwrap()["background"], 1);
     }

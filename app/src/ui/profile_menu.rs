@@ -119,7 +119,7 @@ impl Root {
             _ => {
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{INVITE_KEY}{user}")),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/channels/{channel}/invites"),
                     body: Some(json!({"max_uses": 1, "unique": true})),
                 });

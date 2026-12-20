@@ -13,7 +13,7 @@ use crate::plugins::file_upload::{
     resolve_sharex_template, sign_s3_put,
 };
 use base64::Engine as _;
-use reqwest::multipart::{Form, Part};
+use wreq::multipart::{Form, Part};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -398,7 +398,7 @@ fn multipart_file_part(bytes: Vec<u8>, filename: &str, mime: &str) -> Result<Par
 }
 
 async fn upload_one_service(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     service: ServiceType,
     cfg: &FileUploadConfig,
     bytes: &[u8],
@@ -438,7 +438,7 @@ async fn upload_one_service(
 }
 
 async fn upload_zipline(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -482,7 +482,7 @@ async fn upload_zipline(
 }
 
 async fn upload_ezhost(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -520,7 +520,7 @@ async fn upload_ezhost(
 }
 
 async fn upload_nest(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -554,7 +554,7 @@ async fn upload_nest(
 }
 
 async fn upload_encrypting_host(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -633,7 +633,7 @@ async fn upload_encrypting_host(
 }
 
 async fn upload_s3(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -666,7 +666,7 @@ async fn upload_s3(
 }
 
 async fn upload_catbox(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -702,7 +702,7 @@ async fn upload_catbox(
 }
 
 async fn upload_0x0(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     bytes: &[u8],
     filename: &str,
     mime: &str,
@@ -729,7 +729,7 @@ async fn upload_0x0(
 }
 
 async fn upload_litterbox(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -767,7 +767,7 @@ async fn upload_litterbox(
 }
 
 async fn upload_gofile(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -809,7 +809,7 @@ async fn upload_gofile(
 }
 
 async fn upload_tmpfiles(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     bytes: &[u8],
     filename: &str,
     mime: &str,
@@ -848,7 +848,7 @@ async fn upload_tmpfiles(
 }
 
 async fn upload_buzzheavier(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     bytes: &[u8],
     filename: &str,
     _mime: &str,
@@ -884,7 +884,7 @@ async fn upload_buzzheavier(
 }
 
 async fn upload_tempsh(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     bytes: &[u8],
     filename: &str,
     mime: &str,
@@ -911,7 +911,7 @@ async fn upload_tempsh(
 }
 
 async fn upload_filebin(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     bytes: &[u8],
     filename: &str,
     mime: &str,
@@ -937,7 +937,7 @@ async fn upload_filebin(
 }
 
 async fn upload_pixelvault(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -978,7 +978,7 @@ async fn upload_pixelvault(
 }
 
 async fn upload_pixeldrain(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -1022,7 +1022,7 @@ async fn upload_pixeldrain(
 }
 
 async fn upload_sharex(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,
@@ -1050,9 +1050,9 @@ async fn upload_sharex(
         .as_deref()
         .unwrap_or("POST")
         .to_ascii_uppercase();
-    let method = reqwest::Method::from_bytes(method_str.as_bytes())
+    let method = wreq::Method::from_bytes(method_str.as_bytes())
         .map_err(|_| format!("Unsupported request method {method_str}"))?;
-    let mut req = client.request(method, parsed_url).timeout(timeout);
+    let mut req = client.request(method, parsed_url.as_str()).timeout(timeout);
     let body_kind = sx
         .body
         .as_deref()
@@ -1124,7 +1124,7 @@ async fn upload_sharex(
 }
 
 async fn upload_webdav(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     cfg: &FileUploadConfig,
     bytes: &[u8],
     filename: &str,

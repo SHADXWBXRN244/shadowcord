@@ -666,7 +666,7 @@ impl Root {
         } else {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("interaction:{nonce}")),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/interactions".to_owned(),
                 body: Some(body),
             });

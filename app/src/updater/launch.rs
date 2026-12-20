@@ -26,7 +26,7 @@ use super::{
     is_update, refresh, set_state, verify_file, verify_signed,
 };
 use anyhow::{Context, Result};
-use reqwest::Url;
+use url::Url;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::path::Path;
@@ -601,7 +601,7 @@ pub(super) async fn staged_superseded_with(
     dir: &Path,
     current: &Version,
     channel: Channel,
-    client: &reqwest::Client,
+    client: &wreq::Client,
     feed: &Url,
     policy: Policy,
     deadline: Duration,

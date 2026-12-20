@@ -198,7 +198,7 @@ fn form_request(guild: Id, invite_key: Option<&str>) -> crate::net::Request {
         .unwrap_or_default();
     crate::net::Request::Rest {
         key: Some(format!("{FORM_KEY}{guild}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/guilds/{guild}/member-verification?with_guild=false{invite}"),
         body: None,
     }
@@ -259,7 +259,7 @@ fn rules_request(guild: Id, form: &Value, rules: &Value, response: bool) -> crat
     field["response"] = json!(response);
     crate::net::Request::Rest {
         key: Some(format!("{RULES_KEY}{guild}")),
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/guilds/{guild}/requests/@me"),
         body: Some(json!({ "version": form["version"].clone(), "form_fields": [field] })),
     }
@@ -269,7 +269,7 @@ fn rules_request(guild: Id, form: &Value, rules: &Value, response: bool) -> crat
 fn completion_request(guild: Id, payload: Value) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("{SUBMIT_KEY}{guild}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild}/onboarding-responses"),
         body: Some(payload),
     }
@@ -1816,7 +1816,7 @@ impl Root {
                             if let Some(provider) = provider_for_click.as_deref() {
                                 let _ = this.requests.send(crate::net::Request::Rest {
                                     key: Some(format!("connection-authorize:{provider}")),
-                                    method: reqwest::Method::GET,
+                                    method: wreq::Method::GET,
                                     route: format!("/connections/{provider}/authorize"),
                                     body: None,
                                 });
@@ -2316,7 +2316,7 @@ mod tests {
             panic!("the rules go over REST");
         };
         assert_eq!(key.as_deref(), Some("member-onboarding-rules:7"));
-        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(method, wreq::Method::PUT);
         assert_eq!(route, "/guilds/7/requests/@me");
         let body = body.expect("a body");
         assert_eq!(body["version"], "2024-01-01");
@@ -2336,7 +2336,7 @@ mod tests {
             panic!("the form comes over REST");
         };
         assert_eq!(key.as_deref(), Some("member-onboarding-form:7"));
-        assert_eq!(method, reqwest::Method::GET);
+        assert_eq!(method, wreq::Method::GET);
         assert_eq!(route, "/guilds/7/member-verification?with_guild=false");
         assert!(body.is_none());
         // The invite's base code, without its event.
@@ -2359,7 +2359,7 @@ mod tests {
             panic!("the completion goes over REST");
         };
         assert_eq!(key.as_deref(), Some("member-onboarding-submit:7"));
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/guilds/7/onboarding-responses");
         assert_eq!(body, Some(answers));
     }

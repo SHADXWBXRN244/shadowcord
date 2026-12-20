@@ -102,7 +102,7 @@ pub(super) fn connection_route(kind: &str, id: &str) -> String {
 pub(super) fn update_request(kind: &str, id: &str, toggle: Toggle, on: bool) -> Request {
     Request::Rest {
         key: Some(format!("{UPDATE_KEY}{kind}:{id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: connection_route(kind, id),
         body: Some(json!({ toggle.field(): on })),
     }
@@ -112,7 +112,7 @@ pub(super) fn update_request(kind: &str, id: &str, toggle: Toggle, on: bool) -> 
 pub(super) fn refresh_request(kind: &str, id: &str) -> Request {
     Request::Rest {
         key: Some(format!("{REFRESH_KEY}{id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("{}/refresh", connection_route(kind, id)),
         body: None,
     }
@@ -132,7 +132,7 @@ pub(super) fn callback_request(provider: &str, data: &Value) -> Request {
     }
     Request::Rest {
         key: Some(format!("{CALLBACK_KEY}{provider}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/connections/{provider}/callback"),
         body: Some(body),
     }
@@ -142,7 +142,7 @@ pub(super) fn callback_request(provider: &str, data: &Value) -> Request {
 pub(super) fn join_request(integration: &str) -> Request {
     Request::Rest {
         key: Some(format!("{JOIN_KEY}{integration}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/integrations/{integration}/join"),
         body: None,
     }
@@ -1168,7 +1168,7 @@ mod tests {
             else {
                 panic!("a rest request");
             };
-            assert_eq!(method, reqwest::Method::PATCH);
+            assert_eq!(method, wreq::Method::PATCH);
             assert_eq!(route, "/users/@me/connections/bluesky/did%3Aplc%3Ax");
             assert_eq!(body, Some(json!({ field: true })));
             assert!(key.unwrap().starts_with(UPDATE_KEY));
@@ -1185,7 +1185,7 @@ mod tests {
         let Request::Rest { method, route, .. } = refresh_request("steam", "7656") else {
             panic!("a rest request");
         };
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/users/@me/connections/steam/7656/refresh");
         let Request::Rest { route, .. } = join_request("99") else {
             panic!("a rest request");

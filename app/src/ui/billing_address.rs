@@ -330,7 +330,7 @@ pub fn billing_invoice_request(
     });
     Request::Rest {
         key: Some(BILLING_INVOICE_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/billing/invoice".to_owned(),
         body: Some(json!({
             "payment_id": payment_id,
@@ -1325,7 +1325,7 @@ impl Root {
                                 m.error = None;
                                 let _ = this.requests.send(Request::Rest {
                                     key: Some(format!("{PAYMENT_SOURCE_DELETE_PREFIX}{ps_id}")),
-                                    method: reqwest::Method::DELETE,
+                                    method: wreq::Method::DELETE,
                                     route: format!("/users/@me/billing/payment-sources/{ps_id}"),
                                     body: None,
                                 });
@@ -1422,7 +1422,7 @@ impl Root {
                                                 key: Some(format!(
                                                     "{PAYMENT_SOURCE_PATCH_PREFIX}{ps_id}"
                                                 )),
-                                                method: reqwest::Method::PATCH,
+                                                method: wreq::Method::PATCH,
                                                 route: format!(
                                                     "/users/@me/billing/payment-sources/{ps_id}"
                                                 ),

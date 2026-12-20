@@ -645,7 +645,7 @@ impl Root {
         if let Some((sticker, _)) = dialog.editing.as_ref() {
             let _ = self.requests.send(Request::Rest {
                 key: Some(key),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}/stickers/{sticker}"),
                 body: Some(serde_json::json!({
                     "name": name,
@@ -1204,7 +1204,7 @@ impl Root {
                                     }
                                     let _ = this.requests.send(Request::Rest {
                                         key: Some(format!("{REMOVED_PREFIX}{guild}:{target}")),
-                                        method: reqwest::Method::DELETE,
+                                        method: wreq::Method::DELETE,
                                         route: format!("/guilds/{guild}/stickers/{target}"),
                                         body: None,
                                     });

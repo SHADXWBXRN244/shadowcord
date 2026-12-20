@@ -1028,7 +1028,7 @@ impl AddPaymentMethodState {
 pub(in crate::ui) fn payment_source_creation_context_request() -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some("billing:creation-context".to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: "/users/@me/billing/payment-source-creation-context".to_owned(),
         body: None,
     }
@@ -1045,7 +1045,7 @@ pub(in crate::ui) fn validate_billing_address_request(
 ) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some("billing:validate-address".to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/billing/payment-sources/validate-billing-address".to_owned(),
         body: Some(serde_json::json!({
             "billing_address": {
@@ -1078,7 +1078,7 @@ pub(in crate::ui) fn create_payment_source_request(
     }
     crate::net::Request::Rest {
         key: Some("billing:create-payment-source".to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/users/@me/billing/payment-sources?location={location}"),
         body: Some(body),
     }
@@ -1108,7 +1108,7 @@ pub(in crate::ui) struct PaymentAuthModalState {
 pub(in crate::ui) fn payment_void_request(payment_id: &str) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("billing:payment-void:{payment_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/users/@me/billing/payments/{payment_id}/void"),
         body: None,
     }
@@ -1118,7 +1118,7 @@ pub(in crate::ui) fn payment_void_request(payment_id: &str) -> crate::net::Reque
 pub(in crate::ui) fn payment_intent_request(payment_id: &str) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("billing:payment-intent:{payment_id}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/users/@me/billing/stripe/payment-intents/payments/{payment_id}"),
         body: None,
     }
@@ -2178,13 +2178,13 @@ mod tests {
         assert!(matches!(
             payment_void_request("p42"),
             crate::net::Request::Rest { method, route, .. }
-                if method == reqwest::Method::POST
+                if method == wreq::Method::POST
                     && route == "/users/@me/billing/payments/p42/void"
         ));
         assert!(matches!(
             payment_intent_request("p42"),
             crate::net::Request::Rest { method, route, .. }
-                if method == reqwest::Method::GET
+                if method == wreq::Method::GET
                     && route == "/users/@me/billing/stripe/payment-intents/payments/p42"
         ));
     }
@@ -2216,19 +2216,19 @@ mod tests {
         assert!(matches!(
             payment_source_creation_context_request(),
             crate::net::Request::Rest { method, route, .. }
-                if method == reqwest::Method::GET
+                if method == wreq::Method::GET
                     && route == "/users/@me/billing/payment-source-creation-context"
         ));
         assert!(matches!(
             validate_billing_address_request("Alex", "123 Main", "NY", "10001", "US"),
             crate::net::Request::Rest { method, route, .. }
-                if method == reqwest::Method::POST
+                if method == wreq::Method::POST
                     && route == "/users/@me/billing/payment-sources/validate-billing-address"
         ));
         assert!(matches!(
             create_payment_source_request("billing", 1, "tok", Some("bat"), true),
             crate::net::Request::Rest { method, route, .. }
-                if method == reqwest::Method::POST
+                if method == wreq::Method::POST
                     && route == "/users/@me/billing/payment-sources?location=billing"
         ));
     }

@@ -61,7 +61,7 @@ pub(super) struct ClearActivityHistoryModal {
 pub(super) fn delete_activity_history_request(entry_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("{CLEAR_HISTORY_PREFIX}{entry_id}")),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/content-inventory/users/@me/outbox/entries/id/{entry_id}/history"),
         body: None,
     }
@@ -1814,7 +1814,7 @@ mod tests {
         let Request::Rest { method, route, .. } = delete_activity_history_request("ent-42") else {
             panic!("expected rest");
         };
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert_eq!(
             route,
             "/content-inventory/users/@me/outbox/entries/id/ent-42/history"

@@ -1527,7 +1527,7 @@ impl Root {
                                 });
                                 let _ = this.requests.send(Request::Rest {
                                     key: None,
-                                    method: reqwest::Method::PUT,
+                                    method: wreq::Method::PUT,
                                     route: "/users/@me/clan".to_owned(),
                                     body: Some(serde_json::json!({
                                         "identity_guild_id": guild.to_string(),

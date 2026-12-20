@@ -175,7 +175,7 @@ impl Root {
         let description = state.description.read(cx).text().to_owned();
         self.template_change(
             guild,
-            reqwest::Method::PATCH,
+            wreq::Method::PATCH,
             format!("/guilds/{guild}/templates/{code}"),
             Some(serde_json::json!({"name": name, "description": description})),
         );
@@ -192,7 +192,7 @@ impl Root {
     fn template_change(
         &mut self,
         guild: Id,
-        method: reqwest::Method,
+        method: wreq::Method,
         route: String,
         body: Option<Value>,
     ) {
@@ -347,7 +347,7 @@ impl Root {
                     let description = state.description.read(cx).text().to_owned();
                     this.template_change(
                         guild,
-                        reqwest::Method::POST,
+                        wreq::Method::POST,
                         format!("/guilds/{guild}/templates"),
                         Some(serde_json::json!({"name": name, "description": description})),
                     );
@@ -414,7 +414,7 @@ impl Root {
                             .flex()
                             .when(dirty, |this| {
                                 this.child(Self::template_button("server-template-sync", "Sync Template".to_owned(), true).on_click(cx.listener(move |this, _, _, cx| {
-                                    this.template_change(guild, reqwest::Method::PUT, format!("/guilds/{guild}/templates/{sync_code}"), None);
+                                    this.template_change(guild, wreq::Method::PUT, format!("/guilds/{guild}/templates/{sync_code}"), None);
                                     cx.notify();
                                 })))
                             })
@@ -555,7 +555,7 @@ impl Root {
                 buttons: vec![
                     super::modal::button("server-template-delete-cancel", "Cancel", super::modal::Tone::Secondary, move |this, _, _| close(this)),
                     super::modal::button("server-template-delete-confirm", "Delete Template", super::modal::Tone::Critical, move |this, _, cx| {
-                        this.template_change(guild, reqwest::Method::DELETE, format!("/guilds/{guild}/templates/{code}"), None);
+                        this.template_change(guild, wreq::Method::DELETE, format!("/guilds/{guild}/templates/{code}"), None);
                         if let Some(list) = this.fetched.get_mut(&format!("{TEMPLATES_PREFIX}{guild}")).and_then(|body| body.as_array_mut()) {
                             list.clear();
                         }

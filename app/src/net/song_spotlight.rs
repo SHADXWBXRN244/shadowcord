@@ -12,7 +12,7 @@ const TIDAL_TOKEN: &str = "vNVdglQOjFJJGG2U";
 const USER_AGENT: &str = "SongSpotlight/2.2.0";
 
 async fn get_text(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     url: &str,
     headers: &[(&str, &str)],
 ) -> Option<(u16, String, String)> {
@@ -25,13 +25,13 @@ async fn get_text(
     }
     let res = req.send().await.ok()?;
     let status = res.status().as_u16();
-    let final_url = res.url().to_string();
+    let final_url = res.uri().to_string();
     let text = res.text().await.ok()?;
     Some((status, final_url, text))
 }
 
 async fn get_json(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     url: &str,
     headers: &[(&str, &str)],
 ) -> Option<(u16, Value)> {
@@ -49,7 +49,7 @@ fn is_valid_songdotlink_seg(s: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || *ch == b'-' || *ch == b'_')
 }
 
-async fn fetch_apple_music_token(client: &reqwest::Client, html: Option<&str>) -> Option<String> {
+async fn fetch_apple_music_token(client: &wreq::Client, html: Option<&str>) -> Option<String> {
     let owned_html;
     let body = if let Some(h) = html {
         h
@@ -81,13 +81,13 @@ async fn fetch_apple_music_token(client: &reqwest::Client, html: Option<&str>) -
 
 /// Async link parser matching `@song-spotlight/api::parseLink`.
 pub fn parse_link_async<'a>(
-    client: &'a reqwest::Client,
+    client: &'a wreq::Client,
     link: &'a str,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Song>> + Send + 'a>> {
     Box::pin(async move { parse_link_inner(client, link).await })
 }
 
-async fn parse_link_inner(client: &reqwest::Client, link: &str) -> Option<Song> {
+async fn parse_link_inner(client: &wreq::Client, link: &str) -> Option<Song> {
     let cleaned = clean_url(link)?;
     let parsed = url::Url::parse(&cleaned).ok()?;
     let host = parsed.host_str()?.to_ascii_lowercase();
@@ -263,7 +263,7 @@ async fn parse_link_inner(client: &reqwest::Client, link: &str) -> Option<Song> 
     None
 }
 
-async fn validate_song_async(client: &reqwest::Client, song: &Song) -> bool {
+async fn validate_song_async(client: &wreq::Client, song: &Song) -> bool {
     match song.service.as_str() {
         "applemusic" => {
             if !matches!(song.kind.as_str(), "artist" | "album" | "playlist" | "song") {
@@ -321,7 +321,7 @@ async fn validate_song_async(client: &reqwest::Client, song: &Song) -> bool {
     }
 }
 
-pub async fn validate_many_async(client: &reqwest::Client, songs: &[Song]) -> bool {
+pub async fn validate_many_async(client: &wreq::Client, songs: &[Song]) -> bool {
     for song in songs {
         if !validate_song_async(client, song).await {
             return false;
@@ -331,7 +331,7 @@ pub async fn validate_many_async(client: &reqwest::Client, songs: &[Song]) -> bo
 }
 
 async fn render_applemusic(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     kind: &str,
     id: &str,
 ) -> Option<RenderSongInfo> {
@@ -428,7 +428,7 @@ async fn render_applemusic(
 }
 
 async fn sc_parse_preview(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     transcodings: &[Value],
 ) -> Option<AudioPreview> {
     let best = transcodings.iter().max_by_key(|t| {
@@ -468,7 +468,7 @@ async fn sc_parse_preview(
 }
 
 async fn render_soundcloud(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     kind: &str,
     id: &str,
 ) -> Option<RenderSongInfo> {
@@ -607,7 +607,7 @@ fn spotify_subtitle(node: &Value) -> String {
         .unwrap_or_default()
 }
 
-async fn render_spotify(client: &reqwest::Client, kind: &str, id: &str) -> Option<RenderSongInfo> {
+async fn render_spotify(client: &wreq::Client, kind: &str, id: &str) -> Option<RenderSongInfo> {
     let url = format!("https://open.spotify.com/embed/{kind}/{id}");
     let (_, _, html) = get_text(client, &url, &[]).await?;
     let next = parse_next_data_json(&html)?;
@@ -697,7 +697,7 @@ async fn render_spotify(client: &reqwest::Client, kind: &str, id: &str) -> Optio
     }
 }
 
-async fn tidal_audio_preview(client: &reqwest::Client, id: &str) -> Option<String> {
+async fn tidal_audio_preview(client: &wreq::Client, id: &str) -> Option<String> {
     let url = format!(
         "https://api.tidal.com/v1/tracks/{id}/playbackinfo?countryCode=US&audioquality=HIGH&playbackmode=STREAM&assetpresentation=FULL"
     );
@@ -710,7 +710,7 @@ async fn tidal_audio_preview(client: &reqwest::Client, id: &str) -> Option<Strin
     manifest["urls"][0].as_str().map(|s| s.to_owned())
 }
 
-async fn render_tidal(client: &reqwest::Client, kind: &str, id: &str) -> Option<RenderSongInfo> {
+async fn render_tidal(client: &wreq::Client, kind: &str, id: &str) -> Option<RenderSongInfo> {
     let url = format!("https://api.tidal.com/v1/{kind}s/{id}?countryCode=US");
     let (status, data) = get_json(client, &url, &[("X-Tidal-Token", TIDAL_TOKEN)]).await?;
     if !(200..300).contains(&status) {
@@ -863,7 +863,7 @@ async fn render_tidal(client: &reqwest::Client, kind: &str, id: &str) -> Option<
     }
 }
 
-pub async fn render_song_async(client: &reqwest::Client, song: &Song) -> Option<RenderSongInfo> {
+pub async fn render_song_async(client: &wreq::Client, song: &Song) -> Option<RenderSongInfo> {
     match song.service.as_str() {
         "applemusic" => render_applemusic(client, &song.kind, &song.id).await,
         "soundcloud" => render_soundcloud(client, &song.kind, &song.id).await,

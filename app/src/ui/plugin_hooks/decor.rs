@@ -138,7 +138,7 @@ impl Root {
         self.stores.current_user.as_ref().map(|me| me.id)
     }
 
-    fn decor_send(&self, step: &str, method: reqwest::Method, url: String, body: ServiceBody) {
+    fn decor_send(&self, step: &str, method: wreq::Method, url: String, body: ServiceBody) {
         let bearer = self
             .decor_me()
             .and_then(|me| super::service_auth::token(SERVICE, me));
@@ -231,13 +231,13 @@ impl Root {
         let api = config().api();
         self.decor_send(
             "mine",
-            reqwest::Method::GET,
+            wreq::Method::GET,
             format!("{api}/users/@me/decorations"),
             ServiceBody::None,
         );
         self.decor_send(
             "selected",
-            reqwest::Method::GET,
+            wreq::Method::GET,
             format!("{api}/users/@me/decoration"),
             ServiceBody::None,
         );
@@ -299,7 +299,7 @@ impl Root {
     pub(in crate::ui) fn decor_code(&mut self, code: String, _cx: &mut Context<Self>) {
         let _ = self.requests.send(Request::PluginService {
             key: format!("{KEY}token"),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             url: config().token_url(&code),
             bearer: None,
             body: ServiceBody::None,
@@ -372,13 +372,13 @@ impl Root {
         let api = config().api();
         self.decor_send(
             "mine",
-            reqwest::Method::GET,
+            wreq::Method::GET,
             format!("{api}/users/@me/decorations"),
             ServiceBody::None,
         );
         self.decor_send(
             "selected",
-            reqwest::Method::GET,
+            wreq::Method::GET,
             format!("{api}/users/@me/decoration"),
             ServiceBody::None,
         );
@@ -396,7 +396,7 @@ impl Root {
         let api = config().api();
         self.decor_send(
             "select",
-            reqwest::Method::PUT,
+            wreq::Method::PUT,
             format!("{api}/users/@me/decoration"),
             ServiceBody::Form(vec![("hash".to_owned(), ServicePart::Text(hash))]),
         );
@@ -518,7 +518,7 @@ impl Root {
         let api = config().api();
         self.decor_send(
             "create",
-            reqwest::Method::PUT,
+            wreq::Method::PUT,
             format!("{api}/users/@me/decoration"),
             ServiceBody::Form(vec![
                 (
@@ -566,7 +566,7 @@ impl Root {
         let api = config().api();
         self.decor_send(
             "delete",
-            reqwest::Method::DELETE,
+            wreq::Method::DELETE,
             format!("{api}/decorations/{}", decoration.hash),
             ServiceBody::None,
         );

@@ -161,7 +161,7 @@ impl Root {
     ) {
         let _ = self.requests.send(crate::net::Request::Rest {
             key: None,
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/oauth2/tokens/{token}"),
             body: None,
         });

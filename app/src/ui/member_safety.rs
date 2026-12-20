@@ -639,7 +639,7 @@ pub(crate) const JOIN_REQUEST_REJECTION_MAX_LEN: usize = 160;
 pub(crate) fn approve_join_request_request(guild_id: Id, request_id: Id) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("join-request:approve:{guild_id}:{request_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/guilds/{guild_id}/requests/{request_id}"),
         body: Some(serde_json::json!({ "action": "APPROVED" })),
     }
@@ -659,7 +659,7 @@ pub(crate) fn reject_join_request_request(
     }
     crate::net::Request::Rest {
         key: Some(format!("join-request:reject:{guild_id}:{request_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/guilds/{guild_id}/requests/{request_id}"),
         body: Some(body),
     }
@@ -670,7 +670,7 @@ pub(crate) fn reject_join_request_request(
 pub(crate) fn create_join_request_interview_request(request_id: Id) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("join-request:interview:{request_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/join-requests/{request_id}/interview"),
         body: None,
     }

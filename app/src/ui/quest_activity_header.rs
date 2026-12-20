@@ -41,7 +41,7 @@ pub(crate) struct QuestActivityHeaderState {
 pub(crate) fn enroll_quest_request(quest_id: &str) -> Request {
     Request::Rest {
         key: Some(QUEST_ACTIVITY_ENROLL_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/quests/{quest_id}/enroll"),
         body: Some(json!({ "location": 11 })),
     }

@@ -108,7 +108,7 @@ fn component(value: &str) -> String {
 /// 913659 `g.mp.deserialize`: the path against the media proxy, `format=webp` for a GIF, `animated=true` for a
 /// GIF, WebP or AVIF.
 fn media_proxy(path: &str) -> Option<String> {
-    let mut url = reqwest::Url::parse(MEDIA_PROXY).ok()?.join(path).ok()?;
+    let mut url = url::Url::parse(MEDIA_PROXY).ok()?.join(path).ok()?;
     let lower = path.to_ascii_lowercase();
     let gif = lower.ends_with(".gif");
     if gif {

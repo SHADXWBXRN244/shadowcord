@@ -922,7 +922,7 @@ impl Root {
         if !crate::storage::settings_writes_blocked() {
             let _ = self.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::PUT,
+                method: wreq::Method::PUT,
                 route,
                 body: None,
             });
@@ -937,7 +937,7 @@ impl Root {
         if !crate::storage::settings_writes_blocked() {
             let _ = self.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: route.to_owned(),
                 body: None,
             });

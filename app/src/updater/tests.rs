@@ -633,11 +633,11 @@ fn handle(
     let _ = stream.flush();
 }
 
-fn client_for(feed: &Url) -> reqwest::Client {
+fn client_for(feed: &Url) -> wreq::Client {
     build_client(feed, Policy::loopback_for_tests()).unwrap()
 }
 
-async fn offered(client: &reqwest::Client, feed: &Url) -> Manifest {
+async fn offered(client: &wreq::Client, feed: &Url) -> Manifest {
     match check(
         client,
         feed,

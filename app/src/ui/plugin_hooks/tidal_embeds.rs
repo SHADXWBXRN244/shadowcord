@@ -15,7 +15,7 @@ pub(in crate::ui) fn tidal_frame(embed: &dc_state::Embed) -> Option<(String, f32
         return None;
     }
     let url = embed.url.as_deref()?;
-    let parsed = reqwest::Url::parse(url).ok()?;
+    let parsed = url::Url::parse(url).ok()?;
     let host = parsed.host_str()?;
     if host != "tidal.com" && host != "listen.tidal.com" {
         return None;

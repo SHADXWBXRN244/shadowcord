@@ -321,7 +321,7 @@ impl Root {
         let body = create_body(form.kind, &name, overwrites, form.parent);
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/channels"),
             body: Some(body),
         });

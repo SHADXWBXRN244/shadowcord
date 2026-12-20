@@ -398,7 +398,7 @@ impl Root {
                                                 cx.stop_propagation();
                                                 let _ = this.requests.send(Request::Rest {
                                                     key: Some(format!("friend-ignore:{uid}")),
-                                                    method: reqwest::Method::DELETE,
+                                                    method: wreq::Method::DELETE,
                                                     route: format!(
                                                         "/users/@me/relationships/{uid}"
                                                     ),

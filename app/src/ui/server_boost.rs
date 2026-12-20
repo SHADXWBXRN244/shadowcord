@@ -163,13 +163,13 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{BOOST_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}"),
             body: None,
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{VANITY_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}/vanity-url"),
             body: None,
         });
@@ -268,7 +268,7 @@ impl Root {
         if let Some(code) = vanity {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}/vanity-url"),
                 body: Some(json!({ "code": code })),
             });
@@ -276,7 +276,7 @@ impl Root {
         if let Some(body) = body {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}"),
                 body: Some(body),
             });
@@ -1231,7 +1231,7 @@ impl Root {
         known.premium_progress_bar_enabled = enabled;
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}"),
             body: Some(json!({"premium_progress_bar_enabled": enabled})),
         });

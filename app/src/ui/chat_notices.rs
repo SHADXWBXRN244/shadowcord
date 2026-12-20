@@ -297,7 +297,7 @@ pub(super) fn raid_report_request(guild: Id, alerts_channel: Option<Id>) -> Opti
     alerts_channel?;
     Some(Request::Rest {
         key: None,
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild}/auto-moderation/report-raid"),
         body: None,
     })
@@ -913,7 +913,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: (!last).then(|| format!("{KEY_PREFIX}{chain}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/channels/{thread}"),
             body: Some(body),
         });
@@ -1016,7 +1016,7 @@ impl Root {
             Then::ClearOverwrite { channel, target } => {
                 let _ = self.requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::DELETE,
+                    method: wreq::Method::DELETE,
                     route: format!("/channels/{channel}/permissions/{target}"),
                     body: None,
                 });
@@ -1749,7 +1749,7 @@ impl Root {
         crate::storage::set(DM_UPSELL_KEY, json!(now));
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/users/@me/guilds/{guild}/member/ack-dm-upsell-settings"),
             body: None,
         });
@@ -2136,7 +2136,7 @@ mod tests {
                 body,
                 ..
             }) => {
-                assert_eq!(method, reqwest::Method::POST);
+                assert_eq!(method, wreq::Method::POST);
                 assert_eq!(route, "/guilds/7/auto-moderation/report-raid");
                 assert!(body.is_none());
             }

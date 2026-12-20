@@ -615,7 +615,7 @@ impl Root {
                         "{DELETE_KEY}{}:{id}",
                         if sticker { "sticker" } else { "emoji" }
                     )),
-                    method: reqwest::Method::DELETE,
+                    method: wreq::Method::DELETE,
                     route: format!("/guilds/{guild}/{kind}/{id}"),
                     body: None,
                 });
@@ -647,7 +647,7 @@ impl Root {
                 }
                 let _ = self.requests.send(crate::net::Request::Rest {
                     key: None,
-                    method: reqwest::Method::PATCH,
+                    method: wreq::Method::PATCH,
                     route: "/users/@me/settings-proto/2".to_owned(),
                     body: Some(serde_json::json!({"settings": updated})),
                 });

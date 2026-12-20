@@ -528,9 +528,9 @@ pub(super) fn toggle_guild_powerup_request(guild_id: Id, sku_id: &str, enable: b
     Request::Rest {
         key: Some(format!("guild-powerup-toggle:{guild_id}:{sku_id}")),
         method: if enable {
-            reqwest::Method::POST
+            wreq::Method::POST
         } else {
-            reqwest::Method::DELETE
+            wreq::Method::DELETE
         },
         route: format!("/guilds/{guild_id}/skus/{sku_id}"),
         body: enable.then(|| serde_json::json!({})),

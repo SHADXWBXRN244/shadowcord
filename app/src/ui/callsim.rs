@@ -637,19 +637,19 @@ mod tests {
             },
             Request::Rest {
                 key: None,
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/channels/5/call/ring".into(),
                 body: None,
             },
             Request::Rest {
                 key: None,
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/channels/5/call/stop-ringing".into(),
                 body: None,
             },
             Request::Rest {
                 key: Some("k".into()),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: "/channels/5/call".into(),
                 body: None,
             },
@@ -660,7 +660,7 @@ mod tests {
         let passed = [
             Request::Rest {
                 key: None,
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: "/channels/5/messages".into(),
                 body: None,
             },

@@ -1077,7 +1077,7 @@ impl Root {
             open.error = None;
             let _ = self.requests.send(Request::Rest {
                 key: Some(FOLLOW_KEY.to_owned()),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/channels/{}/followers", open.channel),
                 body: Some(json!({"webhook_channel_id": destination})),
             });
@@ -1735,7 +1735,7 @@ impl Root {
         if !self.follower_stats.contains_key(&channel) {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{STATS_KEY}{channel}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: format!("/channels/{channel}/follower-stats"),
                 body: None,
             });
@@ -1834,7 +1834,7 @@ impl Root {
         // Under `GRAVECORD_INERT=1` the request is refused and logged as `inert: refused Rest ...`.
         let _ = self.requests.send(Request::Rest {
             key: Some(CROSSPOST_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{channel}/messages/{message}/crosspost"),
             body: None,
         });

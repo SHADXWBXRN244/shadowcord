@@ -278,7 +278,7 @@ impl Root {
             .collect();
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!(
                 "/applications/{}/guilds/{}/commands/{target_id}/permissions",
                 m.application_id, m.guild_id

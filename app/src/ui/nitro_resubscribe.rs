@@ -113,7 +113,7 @@ impl NitroResubscribeModal {
 pub(crate) fn resubscribe_request(subscription_id: &str) -> Request {
     Request::Rest {
         key: Some(RESUBSCRIBE_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/users/@me/billing/subscriptions/{subscription_id}"),
         body: Some(json!({ "status": 1 })),
     }

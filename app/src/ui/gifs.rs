@@ -834,7 +834,7 @@ impl Root {
             let patch = dc_proto::frecency::favorite_gifs_patch(&list, hide_tooltip);
             let _ = self.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: "/users/@me/settings-proto/2".to_owned(),
                 body: Some(json!({"settings": patch})),
             });
@@ -968,7 +968,7 @@ impl Root {
     #[cfg(feature = "capture")]
     pub(crate) fn gif_favorites_report(&self) -> String {
         let shape = |url: &str| {
-            let parsed = reqwest::Url::parse(url).ok();
+            let parsed = url::Url::parse(url).ok();
             let host = parsed
                 .as_ref()
                 .and_then(|url| url.host_str().map(str::to_owned))
@@ -1297,7 +1297,7 @@ impl Root {
         } else {
             let _ = self.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/gifs/select".to_owned(),
                 body: Some(json!({"id": gif.id, "q": query})),
             });

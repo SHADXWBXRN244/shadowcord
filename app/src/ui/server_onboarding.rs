@@ -1524,14 +1524,14 @@ impl Root {
         ] {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{prefix}{guild}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route,
                 body: None,
             });
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{ONBOARDING_PREFIX}guild:{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}"),
             body: None,
         });
@@ -1746,7 +1746,7 @@ impl Root {
                 let guild = self.onboarding().map_or(0, |state| state.guild);
                 self.onboarding_send(
                     format!("/guilds/{guild}/resource-channels/{channel}"),
-                    reqwest::Method::PUT,
+                    wreq::Method::PUT,
                     json!({ "icon": uri }),
                     Sent::ResourceIcon {
                         channel,
@@ -1937,7 +1937,7 @@ impl Root {
     fn onboarding_send(
         &mut self,
         route: String,
-        method: reqwest::Method,
+        method: wreq::Method,
         body: Value,
         sent: Sent,
         after: After,
@@ -2010,7 +2010,7 @@ impl Root {
                     json!({ "prompts": list.iter().map(Prompt::to_wire).collect::<Vec<_>>() });
                 self.onboarding_send(
                     format!("/guilds/{guild}/onboarding"),
-                    reqwest::Method::PUT,
+                    wreq::Method::PUT,
                     body,
                     Sent::Prompts(list),
                     after,
@@ -2075,7 +2075,7 @@ impl Root {
         }
         self.onboarding_send(
             format!("/guilds/{guild}/onboarding"),
-            reqwest::Method::PUT,
+            wreq::Method::PUT,
             body,
             Sent::Channels { channels, prompts },
             after,
@@ -2106,7 +2106,7 @@ impl Root {
         let body = home.to_wire(guild, &exists);
         self.onboarding_send(
             format!("/guilds/{guild}/new-member-welcome"),
-            reqwest::Method::PUT,
+            wreq::Method::PUT,
             body,
             Sent::Guide(home),
             after,
@@ -2137,7 +2137,7 @@ impl Root {
     fn onboarding_send_task_icon(&mut self, guild: Id, channel: &str, body: Value) {
         self.onboarding_send(
             format!("/guilds/{guild}/new-member-actions/{channel}"),
-            reqwest::Method::PATCH,
+            wreq::Method::PATCH,
             body,
             Sent::TaskIcon(channel.to_owned()),
             After::Nothing,
@@ -2160,7 +2160,7 @@ impl Root {
         };
         self.onboarding_send(
             format!("/guilds/{guild}/onboarding"),
-            reqwest::Method::PUT,
+            wreq::Method::PUT,
             json!({ "enabled": enable }),
             Sent::Enabled(enable),
             after,
@@ -2184,7 +2184,7 @@ impl Root {
         let mode = u64::from(advanced);
         self.onboarding_send(
             format!("/guilds/{guild}/onboarding"),
-            reqwest::Method::PUT,
+            wreq::Method::PUT,
             json!({ "mode": mode }),
             Sent::Mode(mode),
             After::Nothing,
@@ -2613,7 +2613,7 @@ impl Root {
             };
             self.onboarding_send(
                 format!("/channels/{id}/permissions/{guild}"),
-                reqwest::Method::PUT,
+                wreq::Method::PUT,
                 body,
                 Sent::Unlock(id),
                 After::Nothing,
@@ -3248,7 +3248,7 @@ impl Root {
         };
         self.onboarding_send(
             format!("/guilds/{guild}"),
-            reqwest::Method::PATCH,
+            wreq::Method::PATCH,
             json!({ "home_header": uri }),
             Sent::HomeHeader,
             After::Nothing,

@@ -65,7 +65,7 @@ impl Root {
         super::service_auth::token(SERVICE, self.streaks_me()?)
     }
 
-    fn streaks_send(&self, step: String, method: reqwest::Method, path: &str, body: ServiceBody) {
+    fn streaks_send(&self, step: String, method: wreq::Method, path: &str, body: ServiceBody) {
         let Some(bearer) = self.streaks_token() else {
             return;
         };
@@ -95,7 +95,7 @@ impl Root {
     fn streaks_fetch(&mut self, cx: &mut Context<Self>) {
         self.streaks_send(
             "all".to_owned(),
-            reqwest::Method::GET,
+            wreq::Method::GET,
             "/streaks",
             ServiceBody::None,
         );
@@ -147,7 +147,7 @@ impl Root {
         if api::reports(cached.as_ref(), me, author, recipient, &today) {
             self.streaks_send(
                 format!("update:{recipient}"),
-                reqwest::Method::POST,
+                wreq::Method::POST,
                 &format!("/streaks/{recipient}"),
                 ServiceBody::Json(json!({"sender_id": author.to_string(), "timezone": today.zone})),
             );
@@ -161,7 +161,7 @@ impl Root {
         url.query_pairs_mut().append_pair("code", &code);
         let _ = self.requests.send(Request::PluginService {
             key: format!("{KEY}token"),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             url: url.to_string(),
             bearer: None,
             body: ServiceBody::None,

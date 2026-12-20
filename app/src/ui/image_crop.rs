@@ -397,7 +397,7 @@ impl Root {
             self.image_crop.recent.error = None;
             let _ = self.requests.send(Request::Rest {
                 key: Some(RECENT_KEY.to_owned()),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: "/users/@me/avatars".to_owned(),
                 body: None,
             });
@@ -1198,7 +1198,7 @@ impl Root {
     fn send_remove_recent(&mut self, id: &str) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{DELETE_PREFIX}{id}")),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/users/@me/avatars/{id}"),
             body: None,
         });

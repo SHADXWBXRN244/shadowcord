@@ -176,8 +176,8 @@ pub(super) fn guild_others(stickers: &[Value], open: Id) -> Vec<Sticker> {
 }
 
 /// The request `joinGuild` makes: `PUT /guilds/{id}/members/@me` with an empty body (a joiner, not a lurker).
-pub(super) fn join_request(guild: Id) -> (reqwest::Method, String) {
-    (reqwest::Method::PUT, format!("/guilds/{guild}/members/@me"))
+pub(super) fn join_request(guild: Id) -> (wreq::Method, String) {
+    (wreq::Method::PUT, format!("/guilds/{guild}/members/@me"))
 }
 
 /// `ij.jE`'s fields the popout reads from `GET /stickers/{id}/guild`.
@@ -1207,7 +1207,7 @@ mod tests {
     #[test]
     fn joining_is_a_put_on_the_member_route_and_is_never_sent_by_the_tests() {
         let (method, route) = join_request(42);
-        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(method, wreq::Method::PUT);
         assert_eq!(route, "/guilds/42/members/@me");
     }
 

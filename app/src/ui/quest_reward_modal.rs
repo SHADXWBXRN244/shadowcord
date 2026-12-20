@@ -28,7 +28,7 @@ use std::borrow::Cow;
 pub(crate) fn claim_quest_reward_request(quest_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("quest:claim-reward:{quest_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/quests/{quest_id}/claim-reward"),
         body: Some(json!({ "platform": 0, "location": 4 })),
     }
@@ -38,7 +38,7 @@ pub(crate) fn claim_quest_reward_request(quest_id: &str) -> Request {
 pub(crate) fn fetch_quest_reward_code_request(quest_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("quest:reward-code:{quest_id}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/quests/{quest_id}/reward-code"),
         body: None,
     }
@@ -1847,7 +1847,7 @@ impl Root {
     fn apply_quest_collectible_decoration(&mut self, sku_id: &str, cx: &mut Context<Self>) {
         let _ = self.requests.send(Request::Rest {
             key: Some("quest-apply-avatar-decoration".to_owned()),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: "/users/@me".to_owned(),
             body: Some(serde_json::json!({ "avatar_decoration_sku_id": sku_id })),
         });

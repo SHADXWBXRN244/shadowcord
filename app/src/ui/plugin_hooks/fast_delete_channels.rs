@@ -153,7 +153,7 @@ impl Root {
                 this.tip = None;
                 let _ = this.requests.send(Request::Rest {
                     key: Some(format!("fast-delete-channel:{channel_id}")),
-                    method: reqwest::Method::DELETE,
+                    method: wreq::Method::DELETE,
                     route: format!("/channels/{channel_id}"),
                     body: None,
                 });

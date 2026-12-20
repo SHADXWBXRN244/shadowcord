@@ -118,7 +118,7 @@ impl Root {
                 .and_then(|m| m.channel_id);
             let pending = super::rest_captcha::PendingRestRequest {
                 key: GAME_GIFT_REDEEM_KEY.to_owned(),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/entitlements/gift-codes/{code}/redeem"),
                 body: Some(super::settings::gift_redeem::redeem_body(channel_id)),
                 rest_context: None,
@@ -333,7 +333,7 @@ impl Root {
                                             );
                                             let _ = this.requests.send(Request::Rest {
                                                 key: Some(GAME_GIFT_REDEEM_KEY.to_owned()),
-                                                method: reqwest::Method::POST,
+                                                method: wreq::Method::POST,
                                                 route: format!("/entitlements/gift-codes/{code}/redeem"),
                                                 body: Some(
                                                     super::settings::gift_redeem::redeem_body(

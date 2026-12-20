@@ -895,7 +895,7 @@ impl Root {
             let patch = dc_proto::frecency::favorite_stickers_patch(&list);
             let _ = self.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: "/users/@me/settings-proto/2".to_owned(),
                 body: Some(serde_json::json!({"settings": patch})),
             });

@@ -928,7 +928,7 @@ impl Root {
                             if let Some(ch) = this.soundboard_echo.channel {
                                 let _ = this.requests.send(Request::Rest {
                                     key: None,
-                                    method: reqwest::Method::POST,
+                                    method: wreq::Method::POST,
                                     route: format!("/channels/{ch}/send-soundboard-sound"),
                                     body: Some(serde_json::json!({
                                         "sound_id": sid_click,

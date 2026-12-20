@@ -188,7 +188,7 @@ pub(super) fn create_request(create: &Create) -> Request {
     };
     Request::RestWithContext {
         key: Some(CREATE_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: route.to_owned(),
         body: Some(body),
         context: context(location::NEW_GROUP_DM),
@@ -199,7 +199,7 @@ pub(super) fn create_request(create: &Create) -> Request {
 pub(super) fn add_request(channel: Id, user: Id) -> Request {
     Request::RestWithContext {
         key: Some(add_key(channel, user)),
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/channels/{channel}/recipients/{user}"),
         body: None,
         context: context(location::ADD_FRIENDS_TO_DM),
@@ -210,7 +210,7 @@ pub(super) fn add_request(channel: Id, user: Id) -> Request {
 pub(super) fn invite_request(channel: Id) -> Request {
     Request::RestWithContext {
         key: Some(invite_key(channel)),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/channels/{channel}/invites"),
         body: Some(json!({ "max_age": INVITE_MAX_AGE })),
         context: context(location::GROUP_DM_INVITE),
@@ -221,7 +221,7 @@ pub(super) fn invite_request(channel: Id) -> Request {
 pub(super) fn invite_dm_request(channel: Id, user: Id) -> Request {
     Request::Rest {
         key: Some(invite_dm_key(channel, user)),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/channels".to_owned(),
         body: Some(json!({ "recipients": [user.to_string()] })),
     }

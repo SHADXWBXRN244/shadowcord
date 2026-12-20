@@ -116,7 +116,7 @@ impl super::Root {
         });
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some(crate::ui::nitro::OUTBOUND_PROMOTIONS_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: crate::ui::third_party_promos::active_promotions_route(dc_intl::locale()),
             body: None,
         });
@@ -168,7 +168,7 @@ impl super::Root {
             if !patch.is_empty() && !crate::storage::settings_writes_blocked() {
                 let _ = self.requests.send(crate::net::Request::Rest {
                     key: None,
-                    method: reqwest::Method::PATCH,
+                    method: wreq::Method::PATCH,
                     route: "/users/@me/settings-proto/1".into(),
                     body: Some(serde_json::json!({ "settings": patch })),
                 });

@@ -1124,7 +1124,7 @@ impl Root {
         let body = entry.responses_body(false, chrono::Utc::now().timestamp_millis());
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some(format!("{SAVE_KEY}{guild}")),
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/guilds/{guild}/onboarding-responses"),
             body: Some(body),
         });

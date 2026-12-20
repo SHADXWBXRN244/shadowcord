@@ -205,7 +205,7 @@ impl Root {
         if reuse {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("dragify:reuse:{guild_id}:{channel_id}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: format!("/channels/{channel_id}/invites"),
                 body: None,
             });
@@ -216,7 +216,7 @@ impl Root {
         let temporary = flag("inviteTemporaryMembership");
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("dragify:create:{guild_id}:{channel_id}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{channel_id}/invites"),
             body: Some(json!({
                 "max_age": max_age,

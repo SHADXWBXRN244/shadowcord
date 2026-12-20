@@ -907,7 +907,7 @@ impl Root {
         let body = open.values(cx).body();
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{SAVE_KEY}{guild}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}/profile"),
             body: Some(body),
         });
@@ -2227,7 +2227,7 @@ pub(super) fn close_tools(
 fn delete_guild_request(guild: Id) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild}/delete"),
         body: None,
     }
@@ -2246,7 +2246,7 @@ mod tests {
         else {
             panic!("not rest");
         };
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/guilds/42/delete");
         assert!(body.is_none());
     }

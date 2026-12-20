@@ -117,7 +117,7 @@ impl Root {
             if !patch.is_empty() {
                 let _ = self.requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::PATCH,
+                    method: wreq::Method::PATCH,
                     route: "/users/@me/settings-proto/1".to_owned(),
                     body: Some(json!({"settings": patch})),
                 });

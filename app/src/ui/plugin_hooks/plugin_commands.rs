@@ -451,9 +451,9 @@ impl Root {
             }
             Does::CreateInvite | Does::ViewInvites | Does::RevokeInvites => {
                 let (method, body, tag) = match command.does {
-                    Does::CreateInvite => (reqwest::Method::POST, Some(json!({})), "create"),
-                    Does::ViewInvites => (reqwest::Method::GET, None, "view"),
-                    _ => (reqwest::Method::DELETE, None, "revoke"),
+                    Does::CreateInvite => (wreq::Method::POST, Some(json!({})), "create"),
+                    Does::ViewInvites => (wreq::Method::GET, None, "view"),
+                    _ => (wreq::Method::DELETE, None, "revoke"),
                 };
                 let _ = self.requests.send(crate::net::Request::Rest {
                     key: Some(format!("{KEY}{tag}:{channel}")),

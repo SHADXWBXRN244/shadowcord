@@ -841,7 +841,7 @@ impl Root {
         ] {
             let _ = self.requests.send(Request::Rest {
                 key: Some(key),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route,
                 body: None,
             });
@@ -851,7 +851,7 @@ impl Root {
     pub(super) fn discovery_send(
         &mut self,
         key: String,
-        method: reqwest::Method,
+        method: wreq::Method,
         route: String,
         body: Option<Value>,
     ) {
@@ -893,7 +893,7 @@ impl Root {
                 if let Some(guild) = guild {
                     self.discovery_send(
                         format!("{METADATA_PREFIX}{guild}"),
-                        reqwest::Method::GET,
+                        wreq::Method::GET,
                         format!("/guilds/{guild}/discovery-metadata"),
                         None,
                     );
@@ -906,7 +906,7 @@ impl Root {
                 if let Some(meta) = meta {
                     self.discovery_send(
                         format!("{SAVED_META_PREFIX}{guild}"),
-                        reqwest::Method::PATCH,
+                        wreq::Method::PATCH,
                         format!("/guilds/{guild}/discovery-metadata"),
                         Some(meta.patch_body()),
                     );
@@ -1080,10 +1080,10 @@ impl Root {
         }
         let method = if held {
             discovery.meta.secondary.retain(|known| *known != id);
-            reqwest::Method::DELETE
+            wreq::Method::DELETE
         } else {
             discovery.meta.secondary.push(id);
-            reqwest::Method::PUT
+            wreq::Method::PUT
         };
         if let Some(saved) = discovery.saved_meta.as_mut() {
             saved.secondary.clone_from(&discovery.meta.secondary);
@@ -1205,7 +1205,7 @@ impl Root {
         discovery.saving = true;
         self.discovery_send(
             format!("{SAVED_GUILD_PREFIX}{guild}"),
-            reqwest::Method::PATCH,
+            wreq::Method::PATCH,
             format!("/guilds/{guild}"),
             Some(body),
         );

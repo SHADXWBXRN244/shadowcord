@@ -44,7 +44,7 @@ pub(super) fn lookup_request(email: &str, guild: Option<u64>) -> Request {
     }
     Request::Rest {
         key: Some(LOOKUP_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: LOOKUP_ROUTE.to_owned(),
         body: Some(body),
     }
@@ -683,7 +683,7 @@ mod tests {
             panic!("a rest request");
         };
         assert_eq!(key.as_deref(), Some("discover:hub:lookup"));
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/guilds/automations/email-domain-lookup");
         assert_eq!(
             body,
@@ -717,15 +717,15 @@ mod tests {
     #[test]
     fn a_harness_run_refuses_the_hub_requests() {
         assert!(crate::net::refuses_in_capture(
-            &reqwest::Method::POST,
+            &wreq::Method::POST,
             LOOKUP_ROUTE
         ));
         assert!(crate::net::refuses_in_capture(
-            &reqwest::Method::POST,
+            &wreq::Method::POST,
             "/hub-waitlist/signup"
         ));
         assert!(!crate::net::refuses_in_capture(
-            &reqwest::Method::GET,
+            &wreq::Method::GET,
             "/guilds/1/profile"
         ));
     }

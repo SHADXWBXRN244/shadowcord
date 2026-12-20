@@ -8,7 +8,7 @@
 
 use dc_state::Id;
 use dc_state::display_name_styles::DisplayNameStyles;
-use reqwest::Method;
+use wreq::Method;
 use serde_json::{Value, json};
 
 /// A request the editor sends: the method, the route and the JSON body.

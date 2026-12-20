@@ -756,7 +756,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("forum-starter:{forum}:{post}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{forum}/post-data"),
             body: Some(json!({ "thread_ids": [post.to_string()] })),
         });
@@ -970,7 +970,7 @@ impl Root {
         form.error = None;
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("forum-create:{id}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{id}/threads?use_nested_fields=true"),
             body: Some(post_body(
                 &name,
@@ -1282,7 +1282,7 @@ impl Root {
         for batch in missing.chunks(10) {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("forum-preview:{id}:{}", batch[0])),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/channels/{id}/post-data"),
                 body: Some(
                     json!({"thread_ids":batch.iter().map(Id::to_string).collect::<Vec<_>>()}),
@@ -1395,7 +1395,7 @@ impl Root {
         );
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("forum-page:{channel}:{}", view.generation)),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route,
             body: None,
         });
@@ -3050,12 +3050,12 @@ impl Root {
                     // Follow button (module 891522): the gateway's THREAD_MEMBER_UPDATE follows.
                     let (method, route) = if following {
                         (
-                            reqwest::Method::DELETE,
+                            wreq::Method::DELETE,
                             format!("/channels/{id}/thread-members/@me?location=Forum%20Toolbar"),
                         )
                     } else {
                         (
-                            reqwest::Method::POST,
+                            wreq::Method::POST,
                             format!("/channels/{id}/thread-members/@me?location=Forum%20Toolbar"),
                         )
                     };

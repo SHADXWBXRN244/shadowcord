@@ -793,7 +793,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{EDIT_KEY}{guild}:{event}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}/scheduled-events/{event}"),
             body: Some(body),
         });
@@ -844,7 +844,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(CREATE_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/scheduled-events"),
             body: Some(body),
         });
@@ -897,7 +897,7 @@ impl Root {
         };
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{}{guild}:{id}", super::DELETE_KEY)),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/guilds/{guild}/scheduled-events/{id}"),
             body: None,
         });

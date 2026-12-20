@@ -296,7 +296,7 @@ fn icon_url(proxy: &str, animate: bool) -> String {
     if animate {
         return proxy.to_owned();
     }
-    match reqwest::Url::parse(proxy) {
+    match url::Url::parse(proxy) {
         Ok(mut url) => {
             let pairs: Vec<(String, String)> = url
                 .query_pairs()
@@ -2277,7 +2277,7 @@ impl Root {
 pub(super) fn suppress_request(message: &Message) -> crate::net::Request {
     crate::net::Request::Rest {
         key: None,
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/channels/{}/messages/{}", message.channel_id, message.id),
         body: Some(serde_json::json!({"flags": message.flags | SUPPRESS_EMBEDS})),
     }
@@ -2410,7 +2410,7 @@ mod tests {
         else {
             panic!("not a REST request");
         };
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/channels/5/messages/1438000000000000000");
         assert_eq!(body, Some(json!({"flags": 20})));
     }

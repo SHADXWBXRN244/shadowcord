@@ -170,12 +170,6 @@ impl ProxyConfig {
         Some(proxy.no_proxy(wreq::NoProxy::from_string("localhost,127.0.0.1,::1")))
     }
 
-    pub fn reqwest_proxy(&self) -> Option<reqwest::Proxy> {
-        let url = self.proxy_url()?;
-        let proxy = reqwest::Proxy::all(&url).ok()?;
-        Some(proxy.no_proxy(reqwest::NoProxy::from_string("localhost,127.0.0.1,::1")))
-    }
-
     pub fn summary(&self) -> String {
         if !self.enabled {
             "Direct".to_owned()
@@ -228,7 +222,7 @@ pub fn fallback_to_direct() -> bool {
 }
 
 pub fn is_loopback_url(url: &str) -> bool {
-    let Ok(parsed) = reqwest::Url::parse(url) else {
+    let Ok(parsed) = url::Url::parse(url) else {
         return false;
     };
     let Some(host) = parsed.host_str() else {

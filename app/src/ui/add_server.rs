@@ -563,7 +563,7 @@ impl Root {
                 }
                 let _ = self.requests.send(Request::Rest {
                     key: Some(CREATE_GUILD_KEY.to_owned()),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: "/guilds".to_owned(),
                     body: Some(body),
                 });
@@ -602,7 +602,7 @@ impl Root {
                 );
                 let _ = self.requests.send(Request::Rest {
                     key: None,
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/guilds/{gid}/channels"),
                     body: Some(json!({
                         "type": 0,
@@ -1866,7 +1866,7 @@ impl Root {
         modal.error = None;
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{TEMPLATE_CREATE_PREFIX}{code}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/templates/{code}"),
             body: Some(json!({
                 "name": name,

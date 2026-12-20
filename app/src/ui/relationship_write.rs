@@ -77,7 +77,7 @@ const NOTE_LIMIT: usize = 120;
 /// A write on its way, kept for its captcha retry and its failure.
 #[derive(Clone, Debug)]
 pub(crate) struct PendingWrite {
-    pub method: reqwest::Method,
+    pub method: wreq::Method,
     pub route: String,
     pub body: Value,
     pub location: &'static str,
@@ -129,7 +129,7 @@ pub(super) fn put_write(
     tag: Option<String>,
 ) -> PendingWrite {
     PendingWrite {
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/users/@me/relationships/{user}"),
         body,
         location,
@@ -520,7 +520,7 @@ impl Root {
         self.chat_extra.relationship_writes.insert(
             key.clone(),
             PendingWrite {
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/users/@me/relationships".to_owned(),
                 body: prepared.body,
                 location: location::ADD_FRIEND,
@@ -581,7 +581,7 @@ mod tests {
         let prepared = add_friend_request("  @wumpus ", "").unwrap();
         assert_eq!(prepared.tag, "wumpus");
         let pending = PendingWrite {
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/users/@me/relationships".to_owned(),
             body: prepared.body,
             location: location::ADD_FRIEND,
@@ -715,7 +715,7 @@ mod tests {
         assert!(!invalid);
         let pending = PendingRestRequest {
             key: "friend-add:41".to_owned(),
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: "/users/@me/relationships/41".to_owned(),
             body: Some(json!({})),
             rest_context: Some(context(location::CONTEXT_MENU)),
@@ -737,7 +737,7 @@ mod tests {
             panic!("not a captcha retry");
         };
         assert_eq!(key.as_deref(), Some("friend-add:41"));
-        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(method, wreq::Method::PUT);
         assert_eq!(route, "/users/@me/relationships/41");
         assert_eq!(body, Some(json!({})));
         assert_eq!(context, Some(json!({"location": "ContextMenu"})));

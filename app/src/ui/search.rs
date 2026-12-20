@@ -695,7 +695,7 @@ impl Root {
             // `{type: DMS}` has no GET route: the tabs search (`SearchTabFetcher`, module 177068) posts the query.
             let _ = self.requests.send(Request::Rest {
                 key: Some(request_key),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: DMS_TABS_ROUTE.to_owned(),
                 body: Some(tabs_payload(&params)),
             });

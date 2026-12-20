@@ -231,7 +231,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: "/users/@me/settings-proto/1".into(),
             body: Some(serde_json::json!({"settings": patch})),
         });

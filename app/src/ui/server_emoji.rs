@@ -321,7 +321,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{EMOJI_PATCH_PREFIX}{guild}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}/emojis/{emoji}"),
             body: Some(serde_json::json!({"name": name})),
         });
@@ -330,7 +330,7 @@ impl Root {
     fn delete_emoji(&mut self, guild: Id, emoji: &str, cx: &mut Context<Self>) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{EMOJI_DELETE_PREFIX}{guild}")),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/guilds/{guild}/emojis/{emoji}"),
             body: None,
         });
@@ -438,7 +438,7 @@ impl Root {
             let name = sanitize_emoji_name(stem.split('.').next().unwrap_or_default());
             let _ = self.requests.send(Request::Rest {
                 key: Some(key),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/guilds/{guild}/emojis"),
                 body: Some(serde_json::json!({"image": image, "name": name})),
             });

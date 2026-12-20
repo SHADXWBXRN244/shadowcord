@@ -464,9 +464,9 @@ impl Root {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{GAME_WRITE}{user}:{application}")),
             method: if accept {
-                reqwest::Method::PUT
+                wreq::Method::PUT
             } else {
-                reqwest::Method::DELETE
+                wreq::Method::DELETE
             },
             route: game_relationship_route(user, application),
             body: accept.then(|| json!({"type": game_relationships::FRIEND})),
@@ -480,7 +480,7 @@ impl Root {
         let _announce = dc_intl::t("zRf8cO");
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{GAME_WRITE}{user}:{application}")),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: game_relationship_route(user, application),
             body: None,
         });

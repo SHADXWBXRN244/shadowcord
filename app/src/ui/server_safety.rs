@@ -197,7 +197,7 @@ impl Root {
     pub(super) fn request_safety(&mut self, guild: Id) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{SAFETY_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}"),
             body: None,
         });
@@ -207,7 +207,7 @@ impl Root {
     pub(super) fn send_guild_mfa(&mut self, guild: Id, level: u64) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{SAVED_PREFIX}{guild}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/mfa"),
             body: Some(json!({ "level": level })),
         });
@@ -298,7 +298,7 @@ impl Root {
     pub(super) fn save_safety(&mut self, guild: Id, body: Value) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{SAVED_PREFIX}{guild}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}"),
             body: Some(body),
         });
@@ -945,7 +945,7 @@ impl Root {
                         let level = u64::from(mfa_level != 1);
                         let _ = this.requests.send(Request::Rest {
                             key: Some(format!("{SAVED_PREFIX}{guild}")),
-                            method: reqwest::Method::POST,
+                            method: wreq::Method::POST,
                             route: format!("/guilds/{guild}/mfa"),
                             body: Some(json!({ "level": level })),
                         });

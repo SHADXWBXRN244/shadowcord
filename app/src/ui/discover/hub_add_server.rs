@@ -102,7 +102,7 @@ pub(crate) fn add_directory_entry_request(
 ) -> Request {
     Request::Rest {
         key: Some(HUB_ADD_ENTRY_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/channels/{directory_channel_id}/directory-entries/{guild_id}"),
         body: Some(json!({
             "description": description,
@@ -1284,7 +1284,7 @@ mod tests {
             panic!("expected rest");
         };
         assert_eq!(key.as_deref(), Some(HUB_ADD_ENTRY_KEY));
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/channels/100/directory-entries/200");
         assert_eq!(
             body,

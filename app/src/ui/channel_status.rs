@@ -253,7 +253,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(STATUS_KEY.to_owned()),
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/channels/{channel}/voice-status"),
             body: Some(json!({"status": status})),
         });

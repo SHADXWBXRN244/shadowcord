@@ -1078,7 +1078,7 @@ impl Root {
         }
         let _ = self.requests.send(crate::net::Request::Rest {
             key: None,
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/channels/{channel}?silent={silent}"),
             body: None,
         });

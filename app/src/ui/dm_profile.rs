@@ -353,7 +353,7 @@ pub(super) fn is_profile_games_key(key: &str, user: Id) -> bool {
 }
 
 fn games_route(ids: &[String]) -> String {
-    let mut url = reqwest::Url::parse("https://discord.com/api/v9/games").expect("constant URL");
+    let mut url = url::Url::parse("https://discord.com/api/v9/games").expect("constant URL");
     for id in ids {
         url.query_pairs_mut().append_pair("game_ids", id);
     }

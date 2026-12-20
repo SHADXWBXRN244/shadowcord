@@ -47,7 +47,7 @@ impl BoostUncancelModal {
 pub(crate) fn uncancel_slot_request(slot_id: &str) -> Request {
     Request::Rest {
         key: Some(UNCANCEL_SLOT_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/users/@me/guilds/premium/subscription-slots/{slot_id}/uncancel"),
         body: None,
     }

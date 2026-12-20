@@ -292,7 +292,7 @@ pub fn uncancel_patch_request(modal: &PremiumUncancelModal) -> Request {
     }
     Request::Rest {
         key: Some(format!("{UNCANCEL_KEY}{}", modal.subscription_id)),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!(
             "/users/@me/billing/subscriptions/{}?location=Uncancel%20Winback%20Modal",
             modal.subscription_id

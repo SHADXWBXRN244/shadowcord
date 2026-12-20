@@ -150,7 +150,7 @@ fn spotify_url(kind: &str, id: &str) -> Option<String> {
     if id.is_empty() {
         return None;
     }
-    let mut url = reqwest::Url::parse("https://open.spotify.com/").ok()?;
+    let mut url = url::Url::parse("https://open.spotify.com/").ok()?;
     url.path_segments_mut().ok()?.extend([kind, id]);
     url.query_pairs_mut()
         .append_pair("utm_source", "discord")
@@ -180,7 +180,7 @@ pub(super) fn game_cover_url(game: &Value) -> Option<String> {
             game["id"].as_str()?
         )),
         "url" => {
-            let mut url = reqwest::Url::parse(value).ok()?;
+            let mut url = url::Url::parse(value).ok()?;
             if matches!(
                 url.host_str(),
                 Some("images-ext-1.discordapp.net" | "images-ext-2.discordapp.net")
@@ -220,7 +220,7 @@ fn game_steam_url(game: &Value) -> Option<String> {
         sku["distributor"] == "steam" && sku["id"].as_str().is_some_and(|id| !id.is_empty())
     })?["id"]
         .as_str()?;
-    let mut url = reqwest::Url::parse("https://store.steampowered.com/app/").ok()?;
+    let mut url = url::Url::parse("https://store.steampowered.com/app/").ok()?;
     url.path_segments_mut().ok()?.pop_if_empty().push(id);
     Some(url.into())
 }
@@ -267,7 +267,7 @@ impl Root {
 
     fn inventory_avatar_url(&self, user: &dc_state::User) -> String {
         let (_, original) = self.guild_avatar_source(user);
-        let Ok(mut url) = reqwest::Url::parse(&original) else {
+        let Ok(mut url) = url::Url::parse(&original) else {
             return original;
         };
         if url.query_pairs().any(|(key, _)| key == "size") {
@@ -320,7 +320,7 @@ impl Root {
         // 920495 batches at most twenty game IDs.
         for batch in games.chunks(20) {
             let mut url =
-                reqwest::Url::parse("https://discord.com/api/v9/games").expect("constant URL");
+                url::Url::parse("https://discord.com/api/v9/games").expect("constant URL");
             for id in batch {
                 url.query_pairs_mut().append_pair("game_ids", id);
             }
@@ -781,7 +781,7 @@ impl Root {
         } else {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{key}:dm")),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/users/@me/channels".to_owned(),
                 body: Some(json!({"recipients":[user.to_string()]})),
             });
@@ -801,7 +801,7 @@ impl Root {
         };
         let _ = self.requests.send(Request::Rest {
             key: Some(pending.key.clone()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{channel}/messages"),
             body: Some(body),
         });

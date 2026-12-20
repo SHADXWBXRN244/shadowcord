@@ -56,7 +56,7 @@ pub(crate) fn send_activity_invite_request(
 ) -> Request {
     Request::Rest {
         key: Some(format!("activity-invite:{channel_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/channels/{channel_id}/messages"),
         body: Some(json!({
             "content": "",
@@ -2060,7 +2060,7 @@ mod tests {
         else {
             panic!("expected Rest");
         };
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/channels/777/messages");
         let b = body.unwrap();
         assert_eq!(b["activity"]["type"], ACTIVITY_JOIN);

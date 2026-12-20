@@ -34,7 +34,7 @@
 use crate::net::Update;
 use anyhow::{Context, Result, bail};
 use notes::ReleaseNotes;
-use reqwest::Url;
+use url::Url;
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::ffi::OsString;
@@ -528,20 +528,21 @@ pub fn is_offer(current: &Version, offered: &Version, channel: Channel) -> bool 
     }
 }
 
-fn build_client(feed: &Url, policy: Policy) -> Result<reqwest::Client> {
+fn build_client(feed: &Url, policy: Policy) -> Result<wreq::Client> {
     let feed = feed.clone();
     // The plain client (`dc_http::plain`): a browser user agent and nothing of the Discord identity, no referer.
     // Tune HTTP/2 flow-control windows and pool size for large release downloads over high-RTT / lossy routes.
     dc_http::plain::builder()
         .https_only(!policy.allow_loopback_http)
-        .http2_adaptive_window(true)
-        .http2_initial_stream_window_size(Some(2 * 1024 * 1024))
-        .http2_initial_connection_window_size(Some(4 * 1024 * 1024))
         .pool_max_idle_per_host(6)
-        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() >= MAX_REDIRECTS {
+        .redirect(wreq::redirect::Policy::custom(move |attempt| {
+            let next = url::Url::parse(&attempt.uri.to_string()).ok();
+            if attempt.previous.len() >= MAX_REDIRECTS {
                 attempt.error("too many redirects")
-            } else if redirect_allowed(&feed, attempt.url(), policy) {
+            } else if next
+                .as_ref()
+                .is_some_and(|u| redirect_allowed(&feed, u, policy))
+            {
                 attempt.follow()
             } else {
                 attempt.error("redirect to another host refused")
@@ -553,9 +554,11 @@ fn build_client(feed: &Url, policy: Policy) -> Result<reqwest::Client> {
         .context("could not build the update client")
 }
 
-async fn read_limited(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
+async fn read_limited(response: wreq::Response, limit: usize) -> Result<Vec<u8>> {
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = futures_util::StreamExt::next(&mut stream).await {
+        let chunk = chunk?;
         if body.len() + chunk.len() > limit {
             bail!("the update feed is too large");
         }
@@ -567,7 +570,7 @@ async fn read_limited(mut response: reqwest::Response, limit: usize) -> Result<V
 /// Fetches the feed. 404 and 410 are "no update"; any other failure is an error the caller only logs.
 #[cfg(test)]
 pub async fn check(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     feed: &Url,
     policy: Policy,
     current: &Version,
@@ -580,7 +583,7 @@ pub async fn check(
 
 /// HTTP error returned by the update feed (preserved for typed status checks and localized UI messages).
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct HttpStatusError(pub reqwest::StatusCode);
+pub(crate) struct HttpStatusError(pub wreq::StatusCode);
 
 impl std::fmt::Display for HttpStatusError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -650,7 +653,7 @@ pub(crate) fn fallback_feed_for(feed: &Url) -> Option<Url> {
 }
 
 async fn fetch_feed_bytes(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     url: &Url,
     github_api: bool,
 ) -> Result<Option<Vec<u8>>> {
@@ -661,7 +664,7 @@ async fn fetch_feed_bytes(
         .ok()
         .and_then(|last| last.clone())
         .filter(|(cached_url, _, _)| cached_url == url);
-    let mut request = client.get(url.clone());
+    let mut request = client.get(url.as_str());
     if github_api {
         request = request
             .header("Accept", "application/vnd.github+json")
@@ -672,10 +675,10 @@ async fn fetch_feed_bytes(
     }
     let response = request.send().await?;
     let status = response.status();
-    if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::GONE {
+    if status == wreq::StatusCode::NOT_FOUND || status == wreq::StatusCode::GONE {
         return Ok(None);
     }
-    if status == reqwest::StatusCode::NOT_MODIFIED
+    if status == wreq::StatusCode::NOT_MODIFIED
         && let Some((_, _, body)) = cached
     {
         return Ok(Some(body));
@@ -685,7 +688,7 @@ async fn fetch_feed_bytes(
     }
     let etag = response
         .headers()
-        .get(reqwest::header::ETAG)
+        .get(wreq::header::ETAG)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
     let body = read_limited(response, MAX_FEED_BYTES).await?;
@@ -698,7 +701,7 @@ async fn fetch_feed_bytes(
 /// Fetches and parses the feed's release manifest, falling back to `update-feed.json` if GitHub API rate-limits
 /// with 403 or 429. 404 and 410 return `Ok(None)`.
 async fn fetch_release_with_fallback(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     feed: &Url,
     fallback: Option<&Url>,
     policy: Policy,
@@ -710,8 +713,8 @@ async fn fetch_release_with_fallback(
         Ok(None) => return Ok(None),
         Err(error)
             if error.downcast_ref::<HttpStatusError>().is_some_and(|http| {
-                http.0 == reqwest::StatusCode::FORBIDDEN
-                    || http.0 == reqwest::StatusCode::TOO_MANY_REQUESTS
+                http.0 == wreq::StatusCode::FORBIDDEN
+                    || http.0 == wreq::StatusCode::TOO_MANY_REQUESTS
             }) =>
         {
             let Some(fallback_url) = fallback else {
@@ -729,7 +732,7 @@ async fn fetch_release_with_fallback(
 
 /// [`check`] with the channel's own rule for what counts as an offer ([`is_offer`]).
 pub async fn check_offer(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     feed: &Url,
     policy: Policy,
     kind: Asset,
@@ -747,7 +750,7 @@ pub async fn check_offer(
 }
 
 async fn check_offer_with_fallback(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     feed: &Url,
     fallback: Option<&Url>,
     policy: Policy,
@@ -796,7 +799,7 @@ fn final_name(version: &Version) -> String {
 /// interrupted download is kept as `<name>.part` and resumed with a range request; when the server does not honour it,
 /// or the finished file fails verification, the partial file is deleted and (for the first) started again.
 pub async fn download(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     manifest: &Manifest,
     dir: &Path,
     progress: &dyn Fn(u64, u64),
@@ -842,8 +845,8 @@ impl From<anyhow::Error> for Fetch {
         Self::Failed(error)
     }
 }
-impl From<reqwest::Error> for Fetch {
-    fn from(error: reqwest::Error) -> Self {
+impl From<wreq::Error> for Fetch {
+    fn from(error: wreq::Error) -> Self {
         Self::Failed(error.into())
     }
 }
@@ -863,7 +866,7 @@ const PARALLEL_MIN_BYTES: u64 = 4 * 1024 * 1024;
 const CHUNK_RETRIES: usize = 3;
 
 async fn fetch_into(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     manifest: &Manifest,
     part: &Path,
     progress: &dyn Fn(u64, u64),
@@ -883,22 +886,22 @@ async fn fetch_into(
 }
 
 async fn fetch_single(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     manifest: &Manifest,
     part: &Path,
     have: u64,
     progress: &dyn Fn(u64, u64),
 ) -> Result<(), Fetch> {
-    let mut request = client.get(manifest.url.clone());
+    let mut request = client.get(manifest.url.as_str());
     if have > 0 {
-        request = request.header(reqwest::header::RANGE, format!("bytes={have}-"));
+        request = request.header(wreq::header::RANGE, format!("bytes={have}-"));
     }
     let response = request.send().await?;
     let status = response.status();
-    if have > 0 && status == reqwest::StatusCode::PARTIAL_CONTENT {
+    if have > 0 && status == wreq::StatusCode::PARTIAL_CONTENT {
         let starts_here = response
             .headers()
-            .get(reqwest::header::CONTENT_RANGE)
+            .get(wreq::header::CONTENT_RANGE)
             .and_then(|value| value.to_str().ok())
             .is_some_and(|value| value.starts_with(&format!("bytes {have}-")));
         if !starts_here {
@@ -907,7 +910,7 @@ async fn fetch_single(
         let file = std::fs::OpenOptions::new().append(true).open(part)?;
         return stream(response, file, manifest, have, part, progress).await;
     }
-    if status == reqwest::StatusCode::OK {
+    if status == wreq::StatusCode::OK {
         // Everything is coming (no range asked, or the server ignored it): take it from the start.
         let file = std::fs::File::create(part)?;
         return stream(response, file, manifest, 0, part, progress).await;
@@ -921,25 +924,26 @@ async fn fetch_single(
     )))
 }
 
-fn content_range_matches(response: &reqwest::Response, start: u64, end: u64, total: u64) -> bool {
+fn content_range_matches(response: &wreq::Response, start: u64, end: u64, total: u64) -> bool {
     response
         .headers()
-        .get(reqwest::header::CONTENT_RANGE)
+        .get(wreq::header::CONTENT_RANGE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value == format!("bytes {start}-{end}/{total}"))
 }
 
 async fn read_range_body(
-    mut response: reqwest::Response,
+    response: wreq::Response,
     expected_len: usize,
     total_size: u64,
     live_bytes: &std::sync::atomic::AtomicU64,
     progress: &dyn Fn(u64, u64),
 ) -> Result<Vec<u8>, anyhow::Error> {
     let mut buf = Vec::with_capacity(expected_len);
-    loop {
-        match response.chunk().await {
-            Ok(Some(chunk)) => {
+    let mut stream = response.bytes_stream();
+    while let Some(item) = futures_util::StreamExt::next(&mut stream).await {
+        match item {
+            Ok(chunk) => {
                 if buf.len() + chunk.len() > expected_len {
                     live_bytes.fetch_sub(buf.len() as u64, AtomicOrdering::Relaxed);
                     anyhow::bail!("range chunk exceeded requested size");
@@ -950,7 +954,6 @@ async fn read_range_body(
                     + chunk.len() as u64;
                 progress(done.min(total_size), total_size);
             }
-            Ok(None) => break,
             Err(error) => {
                 live_bytes.fetch_sub(buf.len() as u64, AtomicOrdering::Relaxed);
                 return Err(error.into());
@@ -968,7 +971,7 @@ async fn read_range_body(
 }
 
 struct RangeFetch<'a> {
-    client: &'a reqwest::Client,
+    client: &'a wreq::Client,
     url: &'a Url,
     total_size: u64,
     live_bytes: &'a std::sync::atomic::AtomicU64,
@@ -980,7 +983,7 @@ async fn fetch_range_chunk(
     idx: usize,
     start: u64,
     end: u64,
-    initial_response: Option<reqwest::Response>,
+    initial_response: Option<wreq::Response>,
 ) -> Result<(usize, Vec<u8>), Fetch> {
     let expected_len = (end - start + 1) as usize;
     let mut initial = initial_response;
@@ -990,8 +993,8 @@ async fn fetch_range_chunk(
             Some(resp) => resp,
             None => match ctx
                 .client
-                .get(ctx.url.clone())
-                .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
+                .get(ctx.url.as_str())
+                .header(wreq::header::RANGE, format!("bytes={start}-{end}"))
                 .send()
                 .await
             {
@@ -1006,11 +1009,11 @@ async fn fetch_range_chunk(
             },
         };
         let status = response.status();
-        if status != reqwest::StatusCode::PARTIAL_CONTENT {
-            if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+        if status != wreq::StatusCode::PARTIAL_CONTENT {
+            if status == wreq::StatusCode::RANGE_NOT_SATISFIABLE {
                 return Err(Fetch::Restart);
             }
-            if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            if status.is_server_error() || status == wreq::StatusCode::TOO_MANY_REQUESTS {
                 last_error = Some(anyhow::anyhow!("range chunk answered {status}"));
                 if attempt + 1 < CHUNK_RETRIES {
                     tokio::time::sleep(Duration::from_secs(attempt as u64 + 1)).await;
@@ -1048,7 +1051,7 @@ async fn fetch_range_chunk(
 }
 
 async fn fetch_parallel(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     manifest: &Manifest,
     part: &Path,
     have: u64,
@@ -1071,9 +1074,9 @@ async fn fetch_parallel(
         let mut last_error: Option<anyhow::Error> = None;
         for attempt in 0..CHUNK_RETRIES {
             match client
-                .get(manifest.url.clone())
+                .get(manifest.url.as_str())
                 .header(
-                    reqwest::header::RANGE,
+                    wreq::header::RANGE,
                     format!("bytes={first_start}-{first_end}"),
                 )
                 .send()
@@ -1081,7 +1084,7 @@ async fn fetch_parallel(
             {
                 Ok(r)
                     if r.status().is_server_error()
-                        || r.status() == reqwest::StatusCode::TOO_MANY_REQUESTS =>
+                        || r.status() == wreq::StatusCode::TOO_MANY_REQUESTS =>
                 {
                     last_error = Some(anyhow::anyhow!("the setup file answered {}", r.status()));
                     if attempt + 1 < CHUNK_RETRIES {
@@ -1110,13 +1113,13 @@ async fn fetch_parallel(
         }
     };
     let status = first_resp.status();
-    if status == reqwest::StatusCode::OK {
+    if status == wreq::StatusCode::OK {
         // Server ignored Range: stream the already-open 200 response from byte 0 with zero wasted requests.
         let file = std::fs::File::create(part)?;
         return stream(first_resp, file, manifest, 0, part, progress).await;
     }
-    if status != reqwest::StatusCode::PARTIAL_CONTENT {
-        if have > 0 || status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+    if status != wreq::StatusCode::PARTIAL_CONTENT {
+        if have > 0 || status == wreq::StatusCode::RANGE_NOT_SATISFIABLE {
             return Err(Fetch::Restart);
         }
         return Err(Fetch::Failed(anyhow::anyhow!(
@@ -1193,7 +1196,7 @@ async fn fetch_parallel(
 }
 
 async fn stream(
-    mut response: reqwest::Response,
+    response: wreq::Response,
     file: std::fs::File,
     manifest: &Manifest,
     mut have: u64,
@@ -1202,10 +1205,10 @@ async fn stream(
 ) -> Result<(), Fetch> {
     let mut writer = std::io::BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
     progress(have, manifest.size);
-    loop {
-        let chunk = match response.chunk().await {
-            Ok(Some(chunk)) => chunk,
-            Ok(None) => break,
+    let mut stream = response.bytes_stream();
+    while let Some(item) = futures_util::StreamExt::next(&mut stream).await {
+        let chunk = match item {
+            Ok(chunk) => chunk,
             Err(error) => {
                 let _ = writer.flush();
                 return Err(error.into());
@@ -1794,7 +1797,7 @@ fn install_staged(slot: &Mutex<Option<Ready>>, dir: &Path, ready: Ready) -> Stri
 
 /// Where a check looks and where its download goes.
 struct Source<'a> {
-    client: &'a reqwest::Client,
+    client: &'a wreq::Client,
     feed: &'a Url,
     policy: Policy,
     public_key: &'a [u8; 32],
@@ -1958,7 +1961,7 @@ async fn refresh_with_notes(
 /// answer as the address; the signature did not. A setup whose signed manifest does not name this version and these
 /// bytes is deleted and never run.
 pub async fn fetch_verified(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     manifest: &Manifest,
     dir: &Path,
     public_key: &[u8; 32],
@@ -2027,8 +2030,8 @@ pub fn appimage_path() -> Option<PathBuf> {
 const MAX_SIDECAR_BYTES: usize = 16 << 20;
 
 #[cfg(target_os = "linux")]
-async fn fetch_small(client: &reqwest::Client, url: &Url) -> Result<Vec<u8>> {
-    let response = client.get(url.clone()).send().await?;
+async fn fetch_small(client: &wreq::Client, url: &Url) -> Result<Vec<u8>> {
+    let response = client.get(url.as_str()).send().await?;
     if !response.status().is_success() {
         bail!("{} answered {}", url.path(), response.status());
     }
@@ -2094,7 +2097,7 @@ pub fn verify_appimage_manifest(
 /// deleted. A finished one left by an earlier run is reused when it verifies.
 #[cfg(target_os = "linux")]
 pub async fn fetch_appimage(
-    client: &reqwest::Client,
+    client: &wreq::Client,
     manifest: &Manifest,
     dir: &Path,
     public_key: &[u8; 32],

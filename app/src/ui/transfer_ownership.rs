@@ -79,7 +79,7 @@ pub(super) struct TransferOwnershipModal {
 pub fn transfer_ownership_request(guild_id: Id, to_user_id: Id, code: Option<&str>) -> Request {
     Request::Rest {
         key: Some(TRANSFER_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/guilds/{guild_id}"),
         body: Some(json!({
             "owner_id": to_user_id.to_string(),
@@ -96,7 +96,7 @@ pub fn guild_pincode_request(guild_id: Id, resend: bool) -> Request {
         } else {
             PINCODE_KEY.to_owned()
         }),
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/guilds/{guild_id}/pincode"),
         body: Some(json!({})),
     }
@@ -938,14 +938,14 @@ mod tests {
         else {
             panic!("expected Rest");
         };
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/guilds/42");
         assert_eq!(body.unwrap()["code"], "123456");
 
         let Request::Rest { method, route, .. } = guild_pincode_request(42, false) else {
             panic!("expected Rest");
         };
-        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(method, wreq::Method::PUT);
         assert_eq!(route, "/guilds/42/pincode");
     }
 

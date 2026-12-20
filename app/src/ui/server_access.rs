@@ -345,7 +345,7 @@ impl Root {
     pub(super) fn request_access_form(&mut self, guild: Id) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{ACCESS_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}/member-verification?with_guild=false"),
             body: None,
         });
@@ -511,7 +511,7 @@ impl Root {
                 .collect();
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}"),
                 body: Some(json!({ "features": kept })),
             });
@@ -527,7 +527,7 @@ impl Root {
         if let Some(body) = body {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}/member-verification"),
                 body: Some(body),
             });
@@ -541,7 +541,7 @@ impl Root {
         {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}/profile"),
                 body: Some(json!({ "visibility": chosen })),
             });

@@ -123,7 +123,7 @@ impl Root {
                     let api = lookup_url(&track_url, &cfg.country);
                     let _ = self.requests.send(Request::PluginService {
                         key: format!("{KEY_PREFIX}{track_url}"),
-                        method: reqwest::Method::GET,
+                        method: wreq::Method::GET,
                         url: api,
                         bearer: None,
                         body: ServiceBody::None,

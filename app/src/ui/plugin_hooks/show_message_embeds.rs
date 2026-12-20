@@ -101,7 +101,7 @@ impl Root {
                 }
                 let _ = self.requests.send(Request::Rest {
                     key: Some(key),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: "/unfurler/embed-urls".to_owned(),
                     body: Some(json!({ "urls": urls })),
                 });

@@ -1000,7 +1000,7 @@ impl Root {
         );
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{AUDIT_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route,
             body: None,
         });
@@ -1029,7 +1029,7 @@ impl Root {
         );
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{NEXT_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route,
             body: None,
         });

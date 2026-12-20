@@ -150,7 +150,7 @@ pub(crate) fn sign_order_request(
     }
     crate::net::Request::Rest {
         key: Some(format!("billing:order-sign:{order_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/billing/orders/{order_id}/sign"),
         body: Some(serde_json::Value::Object(body)),
     }
@@ -161,7 +161,7 @@ pub(crate) fn sign_order_request(
 pub(crate) fn get_order_request(order_id: &str) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("billing:order-get:{order_id}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/billing/orders/{order_id}"),
         body: None,
     }
@@ -172,7 +172,7 @@ pub(crate) fn get_order_request(order_id: &str) -> crate::net::Request {
 pub(crate) fn get_order_entitlements_request(order_id: &str) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("billing:order-entitlements:{order_id}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!("/billing/orders/{order_id}/entitlements"),
         body: None,
     }
@@ -198,7 +198,7 @@ pub(crate) fn purchase_sku_request(
     }
     crate::net::Request::Rest {
         key: Some(format!("billing:sku-purchase:{sku_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/store/skus/{sku_id}/purchase"),
         body: Some(body),
     }
@@ -283,7 +283,7 @@ pub(crate) fn create_order_request(
     }
     crate::net::Request::Rest {
         key: Some(key.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/billing/orders".to_owned(),
         body: Some(body),
     }
@@ -664,7 +664,7 @@ pub(crate) fn validate_billing_address_request(
 ) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some("billing:validate-address".to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/billing/payment-sources/validate-billing-address".to_owned(),
         body: Some(serde_json::json!({ "billing_address": billing_address })),
     }
@@ -1814,7 +1814,7 @@ mod tests {
         else {
             panic!("expected Rest");
         };
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/billing/orders");
         assert_eq!(
             body.as_ref().unwrap()["order_line_items"][0]["sku_id"],
@@ -1883,24 +1883,24 @@ mod tests {
         assert!(matches!(
             sign_order_request("ord-1", Some(2), Some("tok")),
             crate::net::Request::Rest { method, route, body: Some(ref b), .. }
-                if method == reqwest::Method::POST
+                if method == wreq::Method::POST
                     && route == "/billing/orders/ord-1/sign"
                     && b["expected_revision"] == 2
         ));
         assert!(matches!(
             get_order_request("ord-1"),
             crate::net::Request::Rest { method, route, .. }
-                if method == reqwest::Method::GET && route == "/billing/orders/ord-1"
+                if method == wreq::Method::GET && route == "/billing/orders/ord-1"
         ));
         assert!(matches!(
             get_order_entitlements_request("ord-1"),
             crate::net::Request::Rest { method, route, .. }
-                if method == reqwest::Method::GET && route == "/billing/orders/ord-1/entitlements"
+                if method == wreq::Method::GET && route == "/billing/orders/ord-1/entitlements"
         ));
         assert!(matches!(
             purchase_sku_request("sku-7", true, Some("ps-1"), 599, "usd"),
             crate::net::Request::Rest { method, route, body: Some(ref b), .. }
-                if method == reqwest::Method::POST
+                if method == wreq::Method::POST
                     && route == "/store/skus/sku-7/purchase"
                     && b["gift"] == true
         ));

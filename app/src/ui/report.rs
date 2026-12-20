@@ -191,7 +191,7 @@ impl Root {
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(MENU_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/reporting/menu/{name}"),
             body: None,
         });
@@ -413,7 +413,7 @@ impl Root {
         open.submitting = true;
         let _ = self.requests.send(Request::Rest {
             key: Some(SUBMIT_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/reporting/{}", body["name"].as_str().unwrap_or("user")),
             body: Some(body),
         });

@@ -54,7 +54,7 @@ pub(super) fn cancel_request(sub: &Subscription, token: &str) -> crate::net::Req
     if [status::PAST_DUE, PAUSED, BILLING_RETRY].contains(&sub.status) {
         return crate::net::Request::Rest {
             key: Some(CANCEL_KEY.to_owned()),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route,
             body: None,
         };
@@ -70,7 +70,7 @@ pub(super) fn cancel_request(sub: &Subscription, token: &str) -> crate::net::Req
         .collect();
     crate::net::Request::Rest {
         key: Some(CANCEL_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route,
         body: Some(serde_json::json!({
             "payment_source_token": null,
@@ -1678,7 +1678,7 @@ mod confirm_tests {
         else {
             panic!("not a REST request");
         };
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/users/@me/billing/subscriptions/77");
         let body = body.unwrap();
         assert_eq!(body["items"], json!([]));
@@ -1692,7 +1692,7 @@ mod confirm_tests {
         else {
             panic!("not a REST request");
         };
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert!(body.is_none());
     }
 

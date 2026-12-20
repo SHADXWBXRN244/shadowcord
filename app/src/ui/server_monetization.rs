@@ -375,7 +375,7 @@ impl Root {
                             } else {
                                 let _ = this.requests.send(Request::Rest {
                                     key: None,
-                                    method: reqwest::Method::POST,
+                                    method: wreq::Method::POST,
                                     route: format!("/guilds/{guild_id}/mfa"),
                                     body: Some(json!({ "level": 1 })),
                                 });
@@ -525,7 +525,7 @@ pub(crate) fn accept_monetization_terms_request(guild_id: Id, demonetized: bool)
     };
     Request::Rest {
         key: Some(ACCEPT_TERMS_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild_id}/creator-monetization/{suffix}"),
         body: Some(json!({})),
     }
@@ -918,7 +918,7 @@ pub(crate) struct MonetizationTeamOnboardingModal {
 pub(crate) fn fetch_payout_teams_request() -> Request {
     Request::Rest {
         key: Some(TEAMS_FETCH_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: "/teams?include_payout_account_status=true".to_owned(),
         body: None,
     }
@@ -928,7 +928,7 @@ pub(crate) fn fetch_payout_teams_request() -> Request {
 pub(crate) fn submit_team_onboarding_request(guild_id: Id, team_id: Option<&str>) -> Request {
     Request::Rest {
         key: Some(TEAM_ONBOARDING_SUBMIT_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild_id}/creator-monetization/ownership-transfer/onboarding"),
         body: Some(json!({ "team_id": team_id })),
     }
@@ -1576,7 +1576,7 @@ impl Root {
                                     }
                                     let _ = this.requests.send(crate::net::Request::Rest {
                                         key: Some(format!("{ONBOARDING_ACCEPT_TERMS_PREFIX}{gid}")),
-                                        method: reqwest::Method::POST,
+                                        method: wreq::Method::POST,
                                         route: format!(
                                             "/guilds/{gid}/creator-monetization/accept-terms"
                                         ),
@@ -1662,7 +1662,7 @@ impl Root {
                                         key: Some(format!(
                                             "{ONBOARDING_ENABLE_REQUEST_PREFIX}{gid}"
                                         )),
-                                        method: reqwest::Method::POST,
+                                        method: wreq::Method::POST,
                                         route: format!(
                                             "/guilds/{gid}/creator-monetization/enable-requests"
                                         ),

@@ -1161,7 +1161,7 @@ mod tests {
         else {
             panic!("a rest request");
         };
-        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(method, wreq::Method::PUT);
         assert_eq!(route, "/guilds/7/members/@me?lurker=true&session_id=s");
         assert_eq!(body, Some(json!({})));
         // A harness run refuses it centrally.

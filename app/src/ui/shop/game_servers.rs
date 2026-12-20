@@ -489,7 +489,7 @@ impl Root {
         }
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some(format!("shop:gameservers:wake:{id}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: wake_route(id),
             body: None,
         });

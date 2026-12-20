@@ -76,7 +76,7 @@ pub(super) struct TransferOwner {
 pub(super) fn remove_recipient_request(channel: Id, user: Id) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/channels/{channel}/recipients/{user}"),
         body: None,
     }
@@ -86,7 +86,7 @@ pub(super) fn remove_recipient_request(channel: Id, user: Id) -> Request {
 pub(super) fn set_owner_request(channel: Id, user: Id) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/channels/{channel}"),
         body: Some(json!({ "owner": user.to_string() })),
     }
@@ -825,7 +825,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: "/users/@me/settings-proto/1".into(),
             body: Some(json!({"settings": patch})),
         });
@@ -1185,7 +1185,7 @@ impl Root {
         if let Some(body) = self.group_edit_changes(cx) {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{GROUP_EDIT_KEY}{}", open.channel)),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/channels/{}", open.channel),
                 body: Some(body),
             });
@@ -1901,7 +1901,7 @@ mod tests {
                 body,
                 ..
             } => {
-                assert_eq!(method, reqwest::Method::DELETE);
+                assert_eq!(method, wreq::Method::DELETE);
                 assert_eq!(route, "/channels/1234/recipients/5678");
                 assert_eq!(body, None);
             }
@@ -1914,7 +1914,7 @@ mod tests {
                 body,
                 ..
             } => {
-                assert_eq!(method, reqwest::Method::PATCH);
+                assert_eq!(method, wreq::Method::PATCH);
                 assert_eq!(route, "/channels/1234");
                 assert_eq!(body, Some(json!({ "owner": "5678" })));
             }

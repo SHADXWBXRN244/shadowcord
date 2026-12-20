@@ -172,7 +172,7 @@ pub(crate) fn apply_achievement_claim_result(
 pub(crate) fn balance_request() -> Request {
     Request::Rest {
         key: Some(BALANCE_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: super::shop::data::BALANCE_ROUTE.to_owned(),
         body: None,
     }
@@ -182,7 +182,7 @@ pub(crate) fn balance_request() -> Request {
 pub(crate) fn program_rewards_request() -> Request {
     Request::Rest {
         key: Some(PROGRAM_REWARDS_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: "/users/@me/program-rewards".to_owned(),
         body: None,
     }
@@ -192,7 +192,7 @@ pub(crate) fn program_rewards_request() -> Request {
 pub(crate) fn total_redeemed_request() -> Request {
     Request::Rest {
         key: Some(TOTAL_REDEEMED_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: "/users/@me/virtual-currency/total-redeemed".to_owned(),
         body: None,
     }
@@ -202,7 +202,7 @@ pub(crate) fn total_redeemed_request() -> Request {
 pub(crate) fn achievements_list_request() -> Request {
     Request::Rest {
         key: Some(ACHIEVEMENTS_LIST_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: "/users/@me/achievements/list?reward_type=orbs".to_owned(),
         body: None,
     }
@@ -212,7 +212,7 @@ pub(crate) fn achievements_list_request() -> Request {
 pub(crate) fn claim_achievement_request(id: &str) -> Request {
     Request::Rest {
         key: Some(format!("{ACHIEVEMENTS_CLAIM_PREFIX}{id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/users/@me/achievements/{id}/claim"),
         body: Some(json!({})),
     }
@@ -222,7 +222,7 @@ pub(crate) fn claim_achievement_request(id: &str) -> Request {
 pub(crate) fn unread_ack_request() -> Request {
     Request::Rest {
         key: Some(ACHIEVEMENTS_UNREAD_ACK_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/achievements/unread-ack".to_owned(),
         body: Some(json!({})),
     }
@@ -233,7 +233,7 @@ pub(crate) fn unread_ack_request() -> Request {
 pub(crate) fn redeem_virtual_currency_sku_request(sku_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("{REDEEM_SKU_PREFIX}{sku_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/virtual-currency/skus/{sku_id}/redeem"),
         body: Some(json!({})),
     }

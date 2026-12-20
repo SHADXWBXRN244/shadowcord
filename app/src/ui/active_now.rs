@@ -122,7 +122,7 @@ pub(super) fn game_icon_url(game: &Value) -> Option<String> {
             game["id"].as_str()?
         )),
         "url" => {
-            let Ok(mut url) = reqwest::Url::parse(value) else {
+            let Ok(mut url) = url::Url::parse(value) else {
                 return Some(value.into());
             };
             if matches!(

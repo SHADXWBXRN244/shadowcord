@@ -330,7 +330,7 @@ impl Root {
         let sku = checkout.sku.clone();
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("shop:checkout:recipient:{sku}:{user_id}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: data::validate_gift_recipient_route(&sku, user_id),
             body: None,
         });
@@ -352,7 +352,7 @@ impl Root {
         );
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("shop:checkout:preview:{sku}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route,
             body: None,
         });
@@ -468,7 +468,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::RestWithContext {
             key: Some("shop:checkout:purchase".to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route,
             body: Some(body),
             context,
@@ -491,7 +491,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some("shop:checkout:resend".to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/store/email/resend-payment-verification".to_owned(),
             body: Some(data::resend_payment_verification_body(&token)),
         });
@@ -584,7 +584,7 @@ impl Root {
                     challenge,
                     super::super::rest_captcha::PendingRestRequest {
                         key: "shop:checkout:purchase".to_owned(),
-                        method: reqwest::Method::POST,
+                        method: wreq::Method::POST,
                         route: pending.route,
                         body: Some(pending.body),
                         rest_context: Some(pending.rest_context),

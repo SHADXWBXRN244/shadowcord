@@ -266,7 +266,7 @@ impl Root {
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(SLOTS_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: SLOTS_ROUTE.to_owned(),
             body: None,
         });
@@ -422,7 +422,7 @@ impl Root {
         let slots: Vec<String> = open.available.iter().take(open.count).cloned().collect();
         let _ = self.requests.send(Request::Rest {
             key: Some(APPLY_KEY.to_owned()),
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/guilds/{}/premium/subscriptions", open.guild),
             body: Some(apply_body(&slots)),
         });

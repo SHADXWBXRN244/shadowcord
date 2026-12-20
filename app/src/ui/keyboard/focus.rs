@@ -2468,7 +2468,7 @@ mod root_tests {
             } = request
                 && route == "/users/@me/channels"
             {
-                assert_eq!(method, reqwest::Method::POST);
+                assert_eq!(method, wreq::Method::POST);
                 assert_eq!(body.unwrap()["recipients"], json!([recipient.to_string()]));
                 return key;
             }
@@ -3177,7 +3177,7 @@ mod root_tests {
             } = request
                 && body.get("activity").is_some()
             {
-                assert_eq!(method, reqwest::Method::POST);
+                assert_eq!(method, wreq::Method::POST);
                 assert_eq!(route, format!("/channels/{channel}/messages"));
                 return Some((key.unwrap(), body));
             }

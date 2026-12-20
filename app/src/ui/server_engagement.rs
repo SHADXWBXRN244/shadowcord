@@ -204,7 +204,7 @@ impl Root {
         if now.guild_changed(&saved) {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}"),
                 body: Some(now.guild_body(&saved)),
             });
@@ -212,7 +212,7 @@ impl Root {
         if now.widget_changed(&saved) {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{SAVED_PREFIX}{guild}")),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/guilds/{guild}/widget"),
                 body: Some(
                     serde_json::json!({"enabled": now.widget, "channel_id": now.widget_channel}),

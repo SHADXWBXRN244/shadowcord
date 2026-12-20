@@ -691,7 +691,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{MEMBERS_PREFIX}{guild}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/members-search"),
             body: Some(body),
         });
@@ -854,7 +854,7 @@ impl Root {
                     if let Some(body) = body {
                         let _ = this.requests.send(Request::Rest {
                             key: Some(format!("{MEMBERS_PREFIX}{guild}")),
-                            method: reqwest::Method::POST,
+                            method: wreq::Method::POST,
                             route: format!("/guilds/{guild}/members-search"),
                             body: Some(body),
                         });
@@ -923,7 +923,7 @@ impl Root {
         state.last_body = body.clone();
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{MEMBERS_PREFIX}{guild}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/guilds/{guild}/members-search"),
             body: Some(body),
         });
@@ -993,7 +993,7 @@ impl Root {
         let body = serde_json::json!({"features": features});
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}"),
             body: Some(body),
         });
@@ -2986,7 +2986,7 @@ impl Root {
                             let days = prune.days;
                             let _ = this.requests.send(Request::Rest {
                             key: None,
-                            method: reqwest::Method::POST,
+                            method: wreq::Method::POST,
                             route: format!("/guilds/{guild}/prune"),
                             body: Some(serde_json::json!({"days": days, "compute_prune_count": false, "include_roles": roles})),
                         });
@@ -3264,7 +3264,7 @@ mod tests {
         else {
             panic!("expected Rest");
         };
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert!(route.starts_with("/guilds/77/bulk-ban/v2"));
         assert_eq!(body.as_ref().unwrap()["delete_message_seconds"], 3600);
         assert_eq!(

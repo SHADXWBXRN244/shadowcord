@@ -73,7 +73,7 @@ impl PremiumAnnouncementModalState {
 pub(crate) fn dismiss_premium_announcement_request(promotion_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("premium-announcement:dismiss:{promotion_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: "/users/@me/settings-proto/1".to_owned(),
         body: Some(json!({ "dismissed_promotion_id": promotion_id })),
     }

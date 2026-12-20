@@ -8,7 +8,7 @@ use std::borrow::Cow;
 /// alone for an API route (`/guilds/1/messages/search?content=x` becomes `/guilds/1/messages/search`).
 pub fn url(address: &str) -> String {
     if address.contains("://")
-        && let Ok(parsed) = reqwest::Url::parse(address)
+        && let Ok(parsed) = url::Url::parse(address)
         && parsed.has_host()
     {
         return origin_and_path(&parsed);
@@ -29,7 +29,7 @@ pub fn url(address: &str) -> String {
     }
 }
 
-fn origin_and_path(parsed: &reqwest::Url) -> String {
+fn origin_and_path(parsed: &url::Url) -> String {
     let host = parsed.host_str().unwrap_or_default();
     match parsed.port() {
         Some(port) => format!("{}://{host}:{port}{}", parsed.scheme(), parsed.path()),
@@ -38,16 +38,8 @@ fn origin_and_path(parsed: &reqwest::Url) -> String {
 }
 
 /// `error` with its address cut to [`url`]'s form, so its `Display` and `Debug` show no query.
-pub fn error(error: reqwest::Error) -> reqwest::Error {
-    let Some(address) = error.url().cloned() else {
-        return error;
-    };
-    let mut safe = address;
-    safe.set_query(None);
-    safe.set_fragment(None);
-    let _ = safe.set_username("");
-    let _ = safe.set_password(None);
-    error.with_url(safe)
+pub fn error(error: wreq::Error) -> wreq::Error {
+    chromium_error(error)
 }
 
 /// [`error`] for an error of the Discord client ([`crate::chromium`]).
@@ -144,13 +136,13 @@ mod tests {
 
     #[test]
     fn a_request_error_shows_no_query() {
-        let failed = reqwest::Client::new()
+        let failed = wreq::Client::new()
             .get("https://example.invalid/")
             .header("invalid\nheader", "value")
             .build()
             .unwrap_err()
             .with_url(
-                reqwest::Url::parse("https://u:p@example.invalid/search?q=private#frag").unwrap(),
+                url::Url::parse("https://u:p@example.invalid/search?q=private#frag").unwrap(),
             );
         let safe = error(failed);
         for shown in [format!("{safe}"), format!("{safe:?}")] {
@@ -159,7 +151,7 @@ mod tests {
             assert!(!shown.contains("u:p"), "{shown}");
         }
         assert_eq!(
-            safe.url().map(reqwest::Url::as_str),
+            safe.url().map(url::Url::as_str),
             Some("https://example.invalid/search")
         );
     }

@@ -62,7 +62,7 @@ rasterlottie = { version = "=0.2.2", default-features = false }
 # The ClearURLs plugin runs the ClearURLs project's rules (plugins/clear_urls.rs); both crates are already in the tree.
 regex = "1"
 openh264.workspace = true
-reqwest.workspace = true
+wreq.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sys-locale.workspace = true

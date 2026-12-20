@@ -149,11 +149,11 @@ impl Root {
         );
         let (method, route) = match m.tag_id.as_deref() {
             Some(tid) => (
-                reqwest::Method::PUT,
+                wreq::Method::PUT,
                 format!("/channels/{}/tags/{tid}", m.channel_id),
             ),
             None => (
-                reqwest::Method::POST,
+                wreq::Method::POST,
                 format!("/channels/{}/tags", m.channel_id),
             ),
         };
@@ -524,7 +524,7 @@ impl Root {
                                         m.busy = true;
                                         let _ = this.requests.send(Request::Rest {
                                             key: Some(TAG_DELETE_KEY.to_owned()),
-                                            method: reqwest::Method::DELETE,
+                                            method: wreq::Method::DELETE,
                                             route: format!("/channels/{cid}/tags/{tid}"),
                                             body: None,
                                         });
@@ -655,11 +655,11 @@ mod tests {
         let (updates, _) = tokio::sync::mpsc::unbounded_channel();
         let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
         for (id, name, method, route) in [
-            (None, "New tag", reqwest::Method::POST, "/channels/7/tags"),
+            (None, "New tag", wreq::Method::POST, "/channels/7/tags"),
             (
                 Some("81"),
                 "Renamed",
-                reqwest::Method::PUT,
+                wreq::Method::PUT,
                 "/channels/7/tags/81",
             ),
         ] {

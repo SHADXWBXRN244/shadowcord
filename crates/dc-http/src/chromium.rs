@@ -124,10 +124,13 @@ async fn resolve_discord_doh(host: &str) -> Option<Vec<SocketAddr>> {
     }
     let client = crate::plain::client();
     for endpoint in DOH_ENDPOINTS {
+        let Ok(url) = url::Url::parse_with_params(endpoint, &[("name", key.as_str()), ("type", "A")])
+        else {
+            continue;
+        };
         let Ok(response) = client
-            .get(*endpoint)
-            .query(&[("name", key.as_str()), ("type", "A")])
-            .header(reqwest::header::ACCEPT, "application/dns-json")
+            .get(url.as_str())
+            .header(wreq::header::ACCEPT, "application/dns-json")
             .timeout(DOH_TIMEOUT)
             .send()
             .await

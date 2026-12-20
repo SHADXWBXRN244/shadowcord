@@ -608,7 +608,7 @@ pub(crate) struct Purchase {
     pub submitting: bool,
     pub auth_redirect_url: Option<String>,
     pub last_submit_request:
-        Option<(reqwest::Method, String, serde_json::Value, Option<serde_json::Value>)>,
+        Option<(wreq::Method, String, serde_json::Value, Option<serde_json::Value>)>,
     /// Modules 671334 & 677959: Add Payment Card provider/validation and Gift Card Balance Redeem state.
     pub extra: CheckoutExtraState,
 }
@@ -739,7 +739,7 @@ pub(crate) fn subscription_preview_request(
 ) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(super::nitro::PURCHASE_PREVIEW_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/users/@me/billing/subscriptions/{subscription_id}/preview"),
         body: Some(serde_json::json!({
             "items": [{ "plan_id": plan_id.to_string(), "quantity": 1 }],
@@ -759,7 +759,7 @@ pub(crate) fn new_subscription_preview_request(
 ) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(super::nitro::PURCHASE_PREVIEW_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/billing/subscriptions/preview".to_owned(),
         body: Some(serde_json::json!({
             "items": [{ "plan_id": plan_id.to_string(), "quantity": 1 }],
@@ -789,7 +789,7 @@ pub(crate) fn gift_sku_preview_request(
     }
     crate::net::Request::Rest {
         key: Some(super::nitro::PURCHASE_PREVIEW_KEY.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route,
         body: None,
     }
@@ -4248,7 +4248,7 @@ impl Root {
                         } else if provider == PaymentProviderStep::PayPal {
                             let _ = this.requests.send(crate::net::Request::Rest {
                                 key: Some("billing:paypal-agreement".to_owned()),
-                                method: reqwest::Method::POST,
+                                method: wreq::Method::POST,
                                 route: "/users/@me/billing/paypal/billing-agreement-tokens"
                                     .to_owned(),
                                 body: Some(serde_json::json!({})),
@@ -4580,7 +4580,7 @@ impl Root {
                         p.extra.gift_submitting = true;
                         let _ = this.requests.send(crate::net::Request::Rest {
                             key: Some("billing:gift-card-redeem".to_owned()),
-                            method: reqwest::Method::POST,
+                            method: wreq::Method::POST,
                             route: "/billing/gift-card/redeem".to_owned(),
                             body: Some(payload),
                         });
@@ -6370,7 +6370,7 @@ impl Root {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let _ = this.requests.send(crate::net::Request::Rest {
                                     key: Some("store:resend-payment-verification".to_owned()),
-                                    method: reqwest::Method::POST,
+                                    method: wreq::Method::POST,
                                     route: "/store/email/resend-payment-verification".to_owned(),
                                     body: Some(serde_json::json!({
                                         "purchase_token": purchase_token,
@@ -6520,7 +6520,7 @@ impl Root {
         self.nitro.handoff = Some((key.clone(), uuid::Uuid::new_v4().to_string()));
         let _ = self.requests.send(Request::Rest {
             key: Some(HANDOFF_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/auth/handoff".to_owned(),
             body: Some(serde_json::json!({ "key": key })),
         });
@@ -6815,7 +6815,7 @@ impl Root {
             });
             crate::net::Request::RestWithContext {
                 key: Some(super::nitro::PURCHASE_SUBMIT_KEY.to_owned()),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/store/skus/{sku}/purchase"),
                 body: Some(body),
                 context: serde_json::json!({ "load_id": load_id }),
@@ -6823,7 +6823,7 @@ impl Root {
         } else if let Some(sub) = active_sub {
             crate::net::Request::Rest {
                 key: Some(super::nitro::PURCHASE_SUBMIT_KEY.to_owned()),
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: format!("/users/@me/billing/subscriptions/{}", sub.id),
                 body: Some(serde_json::json!({
                     "items": [{ "plan_id": plan.id.to_string(), "quantity": 1 }],
@@ -6853,7 +6853,7 @@ impl Root {
             body["purchase_token"] = serde_json::json!(token);
             crate::net::Request::Rest {
                 key: Some(super::nitro::PURCHASE_SUBMIT_KEY.to_owned()),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/users/@me/billing/subscriptions".to_owned(),
                 body: Some(body),
             }
@@ -7564,7 +7564,7 @@ mod tests {
         else {
             panic!("expected Rest request");
         };
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/users/@me/billing/subscriptions/sub_1/preview");
 
         let crate::net::Request::Rest {
@@ -7575,7 +7575,7 @@ mod tests {
         else {
             panic!("expected Rest request");
         };
-        assert_eq!(post_method, reqwest::Method::POST);
+        assert_eq!(post_method, wreq::Method::POST);
         assert_eq!(new_route, "/users/@me/billing/subscriptions/preview");
 
         let crate::net::Request::Rest {
@@ -7586,7 +7586,7 @@ mod tests {
         else {
             panic!("expected Rest request");
         };
-        assert_eq!(gift_method, reqwest::Method::GET);
+        assert_eq!(gift_method, wreq::Method::GET);
         assert!(gift_route.contains("gift=true"));
         assert!(gift_route.contains("sku_subscription_plan_id=511651885459963904"));
         assert!(gift_route.contains("apply_wallet_balance=false"));

@@ -3,8 +3,7 @@
 use dc_proto::identity::Identity;
 use dc_proto::pin;
 use dc_proto::secrets::Token;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-use reqwest::{Method, StatusCode};
+use wreq::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -24,8 +23,9 @@ mod webhook;
 
 pub use bytes::Bytes;
 pub use upload::{Progress, UploadPosition, upload_failure_is_retried, upload_failure_status};
+pub use url::Url;
 /// The connection a WebSocket of [`chromium::websocket`] runs on.
-pub use wreq::Upgraded;
+pub use wreq::{Method, StatusCode, Upgraded, header};
 
 /// Solved CAPTCHA challenge headers sent alongside retried authenticated REST requests.
 #[derive(Clone, PartialEq, Eq)]
@@ -62,15 +62,9 @@ pub struct PublicFetch {
     pub framed: bool,
 }
 
-/// The address an answer came from, in one spelling for both clients, to tell a followed redirect.
+/// The address an answer came from, in one spelling, to tell a followed redirect.
 trait AnsweredFrom {
     fn answered_from(&self) -> String;
-}
-
-impl AnsweredFrom for reqwest::Response {
-    fn answered_from(&self) -> String {
-        self.url().to_string()
-    }
 }
 
 impl AnsweredFrom for wreq::Response {
@@ -80,7 +74,7 @@ impl AnsweredFrom for wreq::Response {
 }
 
 fn normalized_url(url: &str) -> String {
-    reqwest::Url::parse(url).map_or_else(|_| url.to_owned(), |parsed| parsed.to_string())
+    url::Url::parse(url).map_or_else(|_| url.to_owned(), |parsed| parsed.to_string())
 }
 
 /// The answer of [`Client::fetch_public_limited`].
@@ -198,12 +192,6 @@ fn transport_error(error: wreq::Error, route: &str) -> Error {
 
 /// A request error keeps only the scheme, host and path of its address ([`redact::error`]), so neither its text nor
 /// its debug form can show a query.
-impl From<reqwest::Error> for Error {
-    fn from(error: reqwest::Error) -> Self {
-        Error::Transport(Transport::Plain(redact::error(error)))
-    }
-}
-
 impl From<wreq::Error> for Error {
     fn from(error: wreq::Error) -> Self {
         Error::Transport(Transport::Chromium(redact::chromium_error(error)))
@@ -216,7 +204,7 @@ pub enum Transport {
     #[error(transparent)]
     Chromium(wreq::Error),
     #[error(transparent)]
-    Plain(reqwest::Error),
+    Plain(wreq::Error),
 }
 
 impl Transport {
@@ -756,7 +744,7 @@ fn build_direct_pool(
 }
 
 fn cdn_host(url: &str) -> String {
-    reqwest::Url::parse(url)
+    url::Url::parse(url)
         .ok()
         .and_then(|parsed| parsed.host_str().map(str::to_ascii_lowercase))
         .filter(|host| !host.is_empty())
@@ -805,7 +793,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 /// The client of a request outside the API routes: the pinned one for a Discord host, the plain one for any other.
 enum Http {
     Chromium(wreq::Client),
-    Plain(reqwest::Client),
+    Plain(wreq::Client),
 }
 
 /// Runs `$body` with `$client` bound to whichever client `$http` holds: the two have the same request API.
@@ -829,7 +817,7 @@ pub struct Form {
     pub headers: Vec<(String, String)>,
 }
 
-/// Completes a public fetch response (`wreq::Response` or `reqwest::Response`), recording it for replay.
+/// Completes a public fetch response (`wreq::Response` or `wreq::Response`), recording it for replay.
 macro_rules! finish_public_response {
     ($url:expr, $target:expr, $asked:expr, $discord:expr, $response:expr) => {{
         let response = $response;
@@ -909,7 +897,7 @@ impl Client {
             return;
         }
         let Some(date) = headers
-            .get(reqwest::header::DATE)
+            .get(wreq::header::DATE)
             .and_then(|value| value.to_str().ok())
         else {
             return;
@@ -2094,7 +2082,7 @@ impl Client {
             };
             let status = response.status();
             self.note_clock_skew(response.headers());
-            let has_set_cookie = response.headers().contains_key(reqwest::header::SET_COOKIE);
+            let has_set_cookie = response.headers().contains_key(wreq::header::SET_COOKIE);
             let content_type = content_type(response.headers());
             debug!("{method} {}: {status}", log_path(route));
             if has_set_cookie {
@@ -2458,7 +2446,7 @@ impl Client {
         with_http!(self.public_http(&effective), |http| {
             let mut request = http
                 .post(effective.as_ref())
-                .header(reqwest::header::ACCEPT, "application/json");
+                .header(wreq::header::ACCEPT, "application/json");
             if plain::is_discord_url(&effective) {
                 request = request.header("origin", self.webapp_origin_for(self.use_alt_origin()));
             }
@@ -2503,11 +2491,13 @@ impl Client {
                 }
             }
         } else {
-            let mut response = plain::client().get(url).send().await?;
+            let response = plain::client().get(url).send().await?;
             if let Some(end) = early(response.status(), response.content_length(), limit) {
                 return Ok(end);
             }
-            while let Some(chunk) = response.chunk().await? {
+            let mut stream = response.bytes_stream();
+            while let Some(chunk) = futures_util::StreamExt::next(&mut stream).await {
+                let chunk = chunk?;
                 bytes.extend_from_slice(&chunk);
                 if bytes.len() > limit {
                     return Ok(LimitedGet::TooLarge);
@@ -2528,7 +2518,7 @@ impl Client {
                 let response = $response;
                 let next_etag = response
                     .headers()
-                    .get(reqwest::header::ETAG)
+                    .get(wreq::header::ETAG)
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_owned);
                 if response.status() == StatusCode::NOT_MODIFIED {
@@ -2563,7 +2553,7 @@ impl Client {
                 .send_cdn_with_recovery(&effective, |http| {
                     let mut req = http.get(target.as_str());
                     if let Some(tag) = etag {
-                        req = req.header(reqwest::header::IF_NONE_MATCH, tag);
+                        req = req.header(wreq::header::IF_NONE_MATCH, tag);
                     }
                     req
                 })
@@ -2573,7 +2563,7 @@ impl Client {
             let target = dc_proto::replay::rewrite(url).into_owned();
             let mut req = plain::client().get(&target);
             if let Some(tag) = etag {
-                req = req.header(reqwest::header::IF_NONE_MATCH, tag);
+                req = req.header(wreq::header::IF_NONE_MATCH, tag);
             }
             let response = req.send().await?;
             finish_conditional_response!(response, asked)
@@ -2672,7 +2662,7 @@ impl Client {
 
         let mut headers = fixed_headers(&self.identity).map_err(|e| e.to_string())?;
         headers.insert(
-            reqwest::header::ACCEPT_ENCODING,
+            wreq::header::ACCEPT_ENCODING,
             HeaderValue::from_static(chromium::ACCEPT_ENCODING),
         );
         let http = chromium::builder()
@@ -2826,9 +2816,9 @@ fn body_is_framed(version: &str, headers: &HeaderMap) -> bool {
     if !version.starts_with("HTTP/1") && !version.starts_with("HTTP/0") {
         return true;
     }
-    headers.contains_key(reqwest::header::CONTENT_LENGTH)
+    headers.contains_key(wreq::header::CONTENT_LENGTH)
         || headers
-            .get_all(reqwest::header::TRANSFER_ENCODING)
+            .get_all(wreq::header::TRANSFER_ENCODING)
             .iter()
             .any(|value| {
                 value
@@ -2839,7 +2829,7 @@ fn body_is_framed(version: &str, headers: &HeaderMap) -> bool {
 
 fn content_type(headers: &HeaderMap) -> Option<String> {
     headers
-        .get(reqwest::header::CONTENT_TYPE)
+        .get(wreq::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned)
 }

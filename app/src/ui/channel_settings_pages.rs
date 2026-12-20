@@ -298,7 +298,7 @@ impl Root {
                             }
                             let _ = this.requests.send(Request::Rest {
                                 key: None,
-                                method: reqwest::Method::PUT,
+                                method: wreq::Method::PUT,
                                 route: format!("/guilds/{}/incident-actions", open.guild),
                                 body: Some(incident_body(
                                     open.invites,
@@ -611,7 +611,7 @@ impl Root {
                                         );
                                         let _ = this.requests.send(Request::Rest {
                                             key: None,
-                                            method: reqwest::Method::PUT,
+                                            method: wreq::Method::PUT,
                                             route: format!("/channels/{id}/permissions/{everyone}"),
                                             body: Some(serde_json::json!({
                                                 "id": everyone.to_string(),
@@ -634,7 +634,7 @@ impl Root {
                                                 .map_or((0, 0), |entry| (entry.allow, entry.deny));
                                             let _ = this.requests.send(Request::Rest {
                                                 key: None,
-                                                method: reqwest::Method::PUT,
+                                                method: wreq::Method::PUT,
                                                 route: format!("/channels/{id}/permissions/{uid}"),
                                                 body: Some(serde_json::json!({
                                                     "id": uid.to_string(),
@@ -807,7 +807,7 @@ impl Root {
                     move |this, _, _, cx| {
                         let _ = this.requests.send(Request::Rest {
                             key: None,
-                            method: reqwest::Method::DELETE,
+                            method: wreq::Method::DELETE,
                             route: format!("/invites/{revoke}"),
                             body: None,
                         });
@@ -1094,7 +1094,7 @@ impl Root {
                             let name = WEBHOOK_NAMES[(chrono::Utc::now().timestamp_subsec_nanos() % 2) as usize];
                             let _ = this.requests.send(Request::Rest {
                                 key: Some(format!("channel-webhook-created:{channel}")),
-                                method: reqwest::Method::POST,
+                                method: wreq::Method::POST,
                                 route: format!("/channels/{channel}/webhooks"),
                                 body: Some(serde_json::json!({"name": name})),
                             });
@@ -1189,7 +1189,7 @@ impl Root {
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let _ = this.requests.send(Request::Rest {
                                         key: Some(format!("channel-webhook-deleted:{channel}")),
-                                        method: reqwest::Method::DELETE,
+                                        method: wreq::Method::DELETE,
                                         route: format!("/webhooks/{del_id}"),
                                         body: None,
                                     });
@@ -1254,7 +1254,7 @@ impl Root {
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let _ = this.requests.send(Request::Rest {
                                         key: Some(format!("channel-webhook-deleted:{channel}")),
-                                        method: reqwest::Method::DELETE,
+                                        method: wreq::Method::DELETE,
                                         route: format!("/webhooks/{del_id}"),
                                         body: None,
                                     });
@@ -1791,7 +1791,7 @@ impl Root {
                         move |this, _, _| {
                             let _ = this.requests.send(Request::Rest {
                                 key: None,
-                                method: reqwest::Method::PATCH,
+                                method: wreq::Method::PATCH,
                                 route: format!("/channels/{id}"),
                                 body: Some(
                                     serde_json::json!({"permission_overwrites": overwrites}),

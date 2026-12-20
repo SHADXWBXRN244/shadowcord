@@ -63,7 +63,7 @@ pub(super) struct Pending {
 pub(super) fn delete_thread_request(thread: Id) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/channels/{thread}"),
         body: None,
     }
@@ -448,7 +448,7 @@ mod tests {
         else {
             panic!("no request");
         };
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert_eq!(route, "/channels/77");
     }
 

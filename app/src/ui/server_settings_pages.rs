@@ -480,7 +480,7 @@ impl Root {
             [(chrono::Utc::now().timestamp_subsec_nanos() % 2) as usize];
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{WEBHOOK_MADE_PREFIX}{guild}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{channel}/webhooks"),
             body: Some(serde_json::json!({"name": name})),
         });
@@ -1121,7 +1121,7 @@ impl Root {
                         move |this, _, _| {
                             let _ = this.requests.send(Request::Rest {
                                 key: None,
-                                method: reqwest::Method::DELETE,
+                                method: wreq::Method::DELETE,
                                 route: format!("/webhooks/{hook}"),
                                 body: None,
                             });
@@ -1586,7 +1586,7 @@ impl Root {
                     move |this, _, _, cx| {
                         let _ = this.requests.send(Request::Rest {
                             key: None,
-                            method: reqwest::Method::DELETE,
+                            method: wreq::Method::DELETE,
                             route: format!("/invites/{revoke}"),
                             body: None,
                         });
@@ -1986,7 +1986,7 @@ impl Root {
                         move |this, _, _| {
                             let _ = this.requests.send(Request::Rest {
                                 key: None,
-                                method: reqwest::Method::DELETE,
+                                method: wreq::Method::DELETE,
                                 route: format!("/guilds/{guild}/bans/{user}"),
                                 body: None,
                             });

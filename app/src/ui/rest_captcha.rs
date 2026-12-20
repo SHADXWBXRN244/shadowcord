@@ -45,7 +45,7 @@ pub(super) enum CaptchaContext {
 #[derive(Clone, Debug)]
 pub(super) struct PendingRestRequest {
     pub key: String,
-    pub method: reqwest::Method,
+    pub method: wreq::Method,
     pub route: String,
     pub body: Option<Value>,
     pub rest_context: Option<Value>,
@@ -954,7 +954,7 @@ mod tests {
     fn pending() -> PendingRestRequest {
         PendingRestRequest {
             key: "quest-claim:1".to_owned(),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/quests/1/claim-reward".to_owned(),
             body: Some(json!({"platform": 0})),
             rest_context: Some(json!({"location": "quest"})),
@@ -1201,7 +1201,7 @@ mod tests {
             panic!("the retry is a RestWithCaptcha request");
         };
         assert_eq!(key.as_deref(), Some("quest-claim:1"));
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/quests/1/claim-reward");
         assert_eq!(body, Some(json!({"platform": 0})));
         assert_eq!(context, Some(json!({"location": "quest"})));

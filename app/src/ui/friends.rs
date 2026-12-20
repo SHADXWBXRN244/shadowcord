@@ -47,7 +47,7 @@ impl ListenInvite {
         }
         Request::Rest {
             key: Some(format!("{LISTEN_INVITE_PREFIX}{channel}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{channel}/messages"),
             body: Some(json!({"content": "", "activity": activity})),
         }
@@ -374,7 +374,7 @@ impl Root {
             Ok(prepared) => self.send_relationship_write(
                 format!("{FRIEND_REQUEST_KEY}{}", prepared.tag),
                 super::relationship_write::PendingWrite {
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: "/users/@me/relationships".to_owned(),
                     body: prepared.body,
                     location: super::relationship_write::location::ADD_FRIEND,
@@ -551,7 +551,7 @@ impl Root {
         self.requests
             .send(Request::Rest {
                 key: Some(key.clone()),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/users/@me/channels".to_owned(),
                 body: Some(json!({"recipients": [recipient.to_string()]})),
             })
@@ -680,9 +680,9 @@ impl Root {
         let _ = self.requests.send(Request::Rest {
             key: None,
             method: if block {
-                reqwest::Method::PUT
+                wreq::Method::PUT
             } else {
-                reqwest::Method::DELETE
+                wreq::Method::DELETE
             },
             route: format!("/users/@me/relationships/{user}"),
             body: block.then(|| json!({"type": 2})),
@@ -703,7 +703,7 @@ impl Root {
     fn remove_relationship(&mut self, user: Id) {
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/users/@me/relationships/{user}"),
             body: None,
         });

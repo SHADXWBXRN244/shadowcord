@@ -1373,7 +1373,7 @@ impl Root {
         }
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some(format!("{REFRESH_PREFIX}{app_id}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/applications/{app_id}/widget/refresh"),
             body: None,
         });

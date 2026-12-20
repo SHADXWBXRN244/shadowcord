@@ -565,7 +565,7 @@ impl Root {
                 }
                 let _ = self.requests.send(Request::Rest {
                     key: Some(DOMAIN_KEY.to_owned()),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route,
                     body: Some(json!({})),
                 });

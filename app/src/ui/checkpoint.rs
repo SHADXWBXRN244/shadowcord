@@ -819,7 +819,7 @@ pub(crate) fn character_layers(traits: &CheckpointTraits) -> Vec<(String, &'stat
 pub(crate) fn fetch_checkpoint_request() -> Request {
     Request::Rest {
         key: Some(KEY_GET.to_owned()),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: "/checkpoint".to_owned(),
         body: None,
     }
@@ -829,7 +829,7 @@ pub(crate) fn fetch_checkpoint_request() -> Request {
 pub(crate) fn complete_checkpoint_request(traits: &CheckpointTraits) -> Request {
     Request::Rest {
         key: Some(KEY_COMPLETE.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/checkpoint/complete".to_owned(),
         body: Some(traits.to_json()),
     }
@@ -840,7 +840,7 @@ pub(crate) fn complete_checkpoint_request(traits: &CheckpointTraits) -> Request 
 pub(crate) fn reset_checkpoint_request() -> Request {
     Request::Rest {
         key: Some(KEY_RESET.to_owned()),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: "/checkpoint/reset".to_owned(),
         body: None,
     }
@@ -854,7 +854,7 @@ pub(crate) fn share_checkpoint_request(
     let nonce = dc_proto::pin::nonce_at(chrono::Utc::now().timestamp_millis().max(0) as u64);
     Request::Rest {
         key: Some(KEY_SHARE.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/channels/{channel_id}/messages"),
         body: Some(json!({
             "content": "",
@@ -1263,7 +1263,7 @@ impl Root {
                     );
                     let _ = self.requests.send(Request::Rest {
                         key: Some(KEY_SIDEKICK_DM_SEND.to_owned()),
-                        method: reqwest::Method::POST,
+                        method: wreq::Method::POST,
                         route: format!("/channels/{cid}/messages"),
                         body: Some(json!({ "content": msg, "nonce": nonce, "tts": false })),
                     });
@@ -3783,7 +3783,7 @@ impl Root {
                                     }
                                     let _ = this.requests.send(Request::Rest {
                                         key: Some(KEY_SIDEKICK_DM_CHANNEL.to_owned()),
-                                        method: reqwest::Method::POST,
+                                        method: wreq::Method::POST,
                                         route: "/users/@me/channels".to_owned(),
                                         body: Some(json!({ "recipient_id": sk_uid })),
                                     });

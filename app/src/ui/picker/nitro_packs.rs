@@ -485,7 +485,7 @@ impl Root {
         if self.stores.emoji_packs.start_fetch() {
             let _ = self.requests.send(Request::Rest {
                 key: Some(FETCH_KEY.to_owned()),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: ROUTE.to_owned(),
                 body: None,
             });

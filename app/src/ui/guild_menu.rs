@@ -587,7 +587,7 @@ pub(super) fn leave_request(guild: Id) -> Request {
     super::plugin_hooks::relationship_removed_by_you(None, Some(guild), None);
     Request::Rest {
         key: None,
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/users/@me/guilds/{guild}"),
         body: Some(json!({"lurking": false})),
     }
@@ -654,7 +654,7 @@ mod leave_tests {
                 body,
                 ..
             } => {
-                assert_eq!(method, reqwest::Method::DELETE);
+                assert_eq!(method, wreq::Method::DELETE);
                 assert_eq!(route, "/users/@me/guilds/42");
                 assert_eq!(body, Some(json!({"lurking": false})));
             }

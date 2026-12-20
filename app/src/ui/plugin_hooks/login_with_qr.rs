@@ -212,7 +212,7 @@ impl Root {
         if let Some(handshake) = cancel_tok {
             let _ = self.requests.send(Request::Rest {
                 key: Some(RA_CANCEL_KEY.to_owned()),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: "/users/@me/remote-auth/cancel".to_owned(),
                 body: Some(json!({ "handshake_token": handshake })),
             });
@@ -228,7 +228,7 @@ impl Root {
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(RA_START_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/users/@me/remote-auth".to_owned(),
             body: Some(json!({ "fingerprint": token })),
         });
@@ -424,7 +424,7 @@ impl Root {
                     if let (Some(true), Some(handshake)) = (done, tok) {
                         let _ = root.requests.send(Request::Rest {
                             key: Some(RA_FINISH_KEY.to_owned()),
-                            method: reqwest::Method::POST,
+                            method: wreq::Method::POST,
                             route: "/users/@me/remote-auth/finish".to_owned(),
                             body: Some(json!({ "handshake_token": handshake })),
                         });

@@ -242,7 +242,7 @@ impl Root {
         for (step, route) in [("get", get), ("disc", disclosures)] {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{LINK_KEY}{step}:{kind}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route,
                 body: None,
             });
@@ -281,7 +281,7 @@ impl Root {
         }
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{LINK_KEY}post:{kind}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route,
             body: Some(body),
         });
@@ -307,7 +307,7 @@ impl Root {
         let ok = body["ok"].as_bool() == Some(true);
         let failure = || oauth::failure_message(body).unwrap_or_else(|| "Unknown Error".to_owned());
         // The request to send next, if any: (step, method, route, body).
-        let mut next: Option<(&str, reqwest::Method, String, Value)> = None;
+        let mut next: Option<(&str, wreq::Method, String, Value)> = None;
         match step {
             "get" | "disc" if !ok => info.consent.failed = Some(failure()),
             "get" => info.consent.get = Some(body["body"].clone()),
@@ -325,7 +325,7 @@ impl Root {
                     if let Some(client) = client_id(kind) {
                         next = Some((
                             "ack",
-                            reqwest::Method::POST,
+                            wreq::Method::POST,
                             format!("/applications/{client}/disclosures"),
                             json!({ "disclosures": ids }),
                         ));
@@ -339,7 +339,7 @@ impl Root {
                     Some(payload) => {
                         next = Some((
                             "done",
-                            reqwest::Method::POST,
+                            wreq::Method::POST,
                             format!("/connections/{kind}/callback"),
                             payload,
                         ))

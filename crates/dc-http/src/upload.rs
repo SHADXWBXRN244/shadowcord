@@ -65,8 +65,8 @@ fn finished(url: &str, status: u16) -> Result<(), Error> {
     }
     Err(Error::Status {
         route: url.to_owned(),
-        status: reqwest::StatusCode::from_u16(status)
-            .unwrap_or(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+        status: wreq::StatusCode::from_u16(status)
+            .unwrap_or(wreq::StatusCode::INTERNAL_SERVER_ERROR),
         body: serde_json::Value::Null,
     })
 }
@@ -168,7 +168,7 @@ impl Client {
                     request = request.header("content-range", range);
                 }
                 let answer = request
-                    .body(reqwest::Body::wrap(body))
+                    .body(wreq::Body::wrap(body))
                     .send()
                     .await?
                     .error_for_status()?;
@@ -218,8 +218,8 @@ impl Client {
             )),
             other => Err(Error::Status {
                 route: url.to_owned(),
-                status: reqwest::StatusCode::from_u16(other)
-                    .unwrap_or(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+                status: wreq::StatusCode::from_u16(other)
+                    .unwrap_or(wreq::StatusCode::INTERNAL_SERVER_ERROR),
                 body: serde_json::Value::Null,
             }),
         }
@@ -336,7 +336,7 @@ mod tests {
     fn server_errors_429_and_broken_connections_are_tried_again() {
         let status = |code: u16| Error::Status {
             route: "/upload".into(),
-            status: reqwest::StatusCode::from_u16(code).unwrap(),
+            status: wreq::StatusCode::from_u16(code).unwrap(),
             body: serde_json::Value::Null,
         };
         assert!(upload_failure_is_retried(&status(503)));

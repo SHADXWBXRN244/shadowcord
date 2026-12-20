@@ -45,7 +45,7 @@ pub(super) const LURK_KEY: &str = "discover:lurk:";
 /// A join on its way, kept for its captcha retry.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PendingJoin {
-    pub method: reqwest::Method,
+    pub method: wreq::Method,
     pub route: String,
     pub body: Value,
     /// What goes in `X-Context-Properties`; nothing for a request that never sent one.
@@ -176,7 +176,7 @@ pub(super) fn accept_write(code: &str, context: Value, session: Option<&str>) ->
         body.insert("invite_instance_id".to_owned(), instance.clone());
     }
     PendingJoin {
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/invites/{base}"),
         body: Value::Object(body),
         context: Some(context),
@@ -189,7 +189,7 @@ pub(super) fn lurker_join_write(guild: Id, source: &str) -> (String, PendingJoin
     (
         format!("{LURKER_JOIN_KEY}{guild}"),
         PendingJoin {
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/guilds/{guild}/members/@me?lurker=false"),
             body: json!({}),
             context: Some(json!({ "source": source })),
@@ -462,7 +462,7 @@ mod tests {
         };
         let context = with_event(card_context(place, "abc?event=11"), None);
         let pending = accept_write("abc?event=11", context, Some("sess"));
-        assert_eq!(pending.method, reqwest::Method::POST);
+        assert_eq!(pending.method, wreq::Method::POST);
         assert_eq!(pending.route, "/invites/abc");
         assert_eq!(
             serde_json::to_string(&pending.body).unwrap(),
@@ -526,7 +526,7 @@ mod tests {
     fn a_lurked_server_is_joined_with_its_source() {
         let (key, pending) = lurker_join_write(42, source::NOTICE_BAR);
         assert_eq!(key, "lurker:join:42");
-        assert_eq!(pending.method, reqwest::Method::PUT);
+        assert_eq!(pending.method, wreq::Method::PUT);
         assert_eq!(pending.route, "/guilds/42/members/@me?lurker=false");
         assert_eq!(pending.body, json!({}));
         assert_eq!(
@@ -595,7 +595,7 @@ mod tests {
         );
         // A lurk keeps the request it always sent, without a context.
         let lurk = PendingJoin {
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: "/guilds/1/members/@me?lurker=true".to_owned(),
             body: json!({}),
             context: None,

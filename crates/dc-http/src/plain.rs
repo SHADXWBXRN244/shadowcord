@@ -35,7 +35,7 @@ pub fn is_discord_host(host: &str) -> bool {
 
 /// Whether `url` is an http(s) or ws(s) address on a Discord host. Anything that does not parse is not.
 pub fn is_discord_url(url: &str) -> bool {
-    reqwest::Url::parse(url).is_ok_and(|parsed| {
+    url::Url::parse(url).is_ok_and(|parsed| {
         matches!(parsed.scheme(), "https" | "http" | "wss" | "ws")
             && parsed.host_str().is_some_and(is_discord_host)
     })
@@ -54,16 +54,15 @@ pub fn user_agent() -> &'static str {
     })
 }
 
-fn builder_with_proxy(use_proxy: bool) -> reqwest::ClientBuilder {
-    let builder = reqwest::Client::builder()
+fn builder_with_proxy(use_proxy: bool) -> wreq::ClientBuilder {
+    let builder = wreq::Client::builder()
         .user_agent(user_agent())
         .referer(false)
         .tcp_nodelay(true)
-        .http2_adaptive_window(true)
         .connect_timeout(Duration::from_secs(10));
     if use_proxy {
         let cfg = crate::proxy::get();
-        if let Some(proxy) = cfg.reqwest_proxy() {
+        if let Some(proxy) = cfg.wreq_proxy() {
             return builder.proxy(proxy).connect_timeout(cfg.connect_timeout());
         }
     }
@@ -72,28 +71,25 @@ fn builder_with_proxy(use_proxy: bool) -> reqwest::ClientBuilder {
 
 /// A builder for a non-Discord client: the plain user agent, no default headers, no referer on redirects, no cookie
 /// store, a connect timeout. Callers add their own redirect, timeout and HTTPS rules on top.
-pub fn builder() -> reqwest::ClientBuilder {
+pub fn builder() -> wreq::ClientBuilder {
     builder_with_proxy(true)
 }
 
 /// A builder for a non-Discord client that always bypasses the configured proxy.
-pub fn direct_builder() -> reqwest::ClientBuilder {
+pub fn direct_builder() -> wreq::ClientBuilder {
     builder_with_proxy(false)
 }
 
-fn build_shared_client() -> reqwest::Client {
+fn build_shared_client() -> wreq::Client {
     builder()
         .pool_max_idle_per_host(8)
-        .http2_keep_alive_interval(Duration::from_secs(15))
-        .http2_keep_alive_timeout(Duration::from_secs(10))
-        .http2_keep_alive_while_idle(true)
         .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+        .unwrap_or_else(|_| wreq::Client::new())
 }
 
-/// The shared non-Discord client (the [`builder`] defaults, up to ten redirects as reqwest follows them).
-pub fn client() -> reqwest::Client {
-    static CLIENT: OnceLock<Mutex<(reqwest::Client, u64)>> = OnceLock::new();
+/// The shared non-Discord client (the [`builder`] defaults).
+pub fn client() -> wreq::Client {
+    static CLIENT: OnceLock<Mutex<(wreq::Client, u64)>> = OnceLock::new();
     let cache = CLIENT.get_or_init(|| Mutex::new((build_shared_client(), crate::proxy::generation())));
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     let current = crate::proxy::generation();
@@ -104,17 +100,14 @@ pub fn client() -> reqwest::Client {
 }
 
 /// The shared non-Discord client that always connects directly without proxy.
-pub fn direct_client() -> reqwest::Client {
-    static DIRECT: OnceLock<reqwest::Client> = OnceLock::new();
+pub fn direct_client() -> wreq::Client {
+    static DIRECT: OnceLock<wreq::Client> = OnceLock::new();
     DIRECT
         .get_or_init(|| {
             direct_builder()
                 .pool_max_idle_per_host(8)
-                .http2_keep_alive_interval(Duration::from_secs(15))
-                .http2_keep_alive_timeout(Duration::from_secs(10))
-                .http2_keep_alive_while_idle(true)
                 .build()
-                .unwrap_or_else(|_| reqwest::Client::new())
+                .unwrap_or_else(|_| wreq::Client::new())
         })
         .clone()
 }

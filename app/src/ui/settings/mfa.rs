@@ -208,7 +208,7 @@ pub(in crate::ui) fn backup_codes_call(key: &str, nonce: &str, regenerate: bool)
 pub(in crate::ui) fn panel_request(call: Call) -> Request {
     Request::Rest {
         key: Some(MFA_KEY.to_owned()),
-        method: call.method.parse().unwrap_or(reqwest::Method::POST),
+        method: call.method.parse().unwrap_or(wreq::Method::POST),
         route: call.route.to_owned(),
         body: call.body,
     }
@@ -248,7 +248,7 @@ const CREDENTIALS_ROUTE: &str = "/users/@me/mfa/webauthn/credentials";
 pub(in crate::ui) fn key_start_request(key: &str) -> Request {
     Request::Rest {
         key: Some(key.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: CREDENTIALS_ROUTE.to_owned(),
         body: Some(json!({})),
     }
@@ -267,7 +267,7 @@ pub(in crate::ui) fn key_register_request(
 ) -> Request {
     Request::Rest {
         key: Some(key.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: CREDENTIALS_ROUTE.to_owned(),
         body: Some(key_register_body(name, ticket, credential)),
     }
@@ -282,7 +282,7 @@ pub(in crate::ui) fn key_route(id: &str) -> String {
 pub(in crate::ui) fn key_rename_request(key: &str, id: &str, name: &str) -> Request {
     Request::Rest {
         key: Some(key.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: key_route(id),
         body: Some(json!({"name": name})),
     }
@@ -292,7 +292,7 @@ pub(in crate::ui) fn key_rename_request(key: &str, id: &str, name: &str) -> Requ
 pub(in crate::ui) fn key_delete_request(key: &str, id: &str) -> Request {
     Request::Rest {
         key: Some(key.to_owned()),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: key_route(id),
         body: None,
     }
@@ -449,7 +449,7 @@ mod tests {
             panic!("rest")
         };
         assert_eq!(key.as_deref(), Some("k"));
-        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(method, wreq::Method::POST);
         assert_eq!(route, "/users/@me/mfa/webauthn/credentials");
         assert_eq!(body, Some(json!({})));
         let Request::Rest { body, route, .. } =
@@ -472,7 +472,7 @@ mod tests {
         else {
             panic!("rest")
         };
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/users/@me/mfa/webauthn/credentials/123");
         assert_eq!(body, Some(json!({"name": "New"})));
         let Request::Rest {
@@ -487,7 +487,7 @@ mod tests {
         assert_eq!(
             (method, route.as_str(), body),
             (
-                reqwest::Method::DELETE,
+                wreq::Method::DELETE,
                 "/users/@me/mfa/webauthn/credentials/123",
                 None
             )

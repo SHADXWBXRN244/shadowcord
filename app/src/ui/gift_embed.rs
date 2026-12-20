@@ -419,7 +419,7 @@ impl Root {
                 .dispatch("GIFT_CODE_RESOLVE", &json!({"code": code.clone()}));
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{RESOLVE_KEY}{code}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: message_resolve_route(&code),
                 body: None,
             });

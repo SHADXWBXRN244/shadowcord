@@ -430,7 +430,7 @@ impl Root {
         for (target, (allow, deny, overwrite_kind)) in &open.perm_edits {
             let _ = self.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::PUT,
+                method: wreq::Method::PUT,
                 route: format!("/channels/{channel}/permissions/{target}"),
                 body: Some(serde_json::json!({
                     "id": target.to_string(),
@@ -458,7 +458,7 @@ impl Root {
         let (name, body) = channel_settings_patch_body(kind, &values, base_flags);
         let _ = self.requests.send(Request::Rest {
             key: Some(SAVE_KEY.to_owned()),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/channels/{channel}"),
             body: Some(body),
         });
@@ -1728,7 +1728,7 @@ impl Root {
                         move |this, _, _| {
                             let _ = this.requests.send(Request::Rest {
                                 key: None,
-                                method: reqwest::Method::DELETE,
+                                method: wreq::Method::DELETE,
                                 route: format!("/channels/{channel}"),
                                 body: None,
                             });

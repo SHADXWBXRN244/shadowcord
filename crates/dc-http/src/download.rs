@@ -50,7 +50,7 @@ pub enum Failure {
 #[derive(Clone)]
 enum Http {
     Chromium(wreq::Client),
-    Plain(reqwest::Client),
+    Plain(wreq::Client),
 }
 
 fn chromium_with(fetch: Fetch, compact: bool, use_proxy: bool) -> Result<wreq::Client, Failure> {
@@ -88,7 +88,7 @@ fn chromium_with(fetch: Fetch, compact: bool, use_proxy: bool) -> Result<wreq::C
         .map_err(|error| Failure::Transport(crate::redact::text(&error.to_string()).into_owned()))
 }
 
-fn plain_with(fetch: Fetch, use_proxy: bool) -> Result<reqwest::Client, Failure> {
+fn plain_with(fetch: Fetch, use_proxy: bool) -> Result<wreq::Client, Failure> {
     let https = fetch.https_redirects;
     let limit = fetch.redirects;
     let base = if use_proxy {
@@ -97,12 +97,12 @@ fn plain_with(fetch: Fetch, use_proxy: bool) -> Result<reqwest::Client, Failure>
         crate::plain::direct_builder()
     };
     let mut builder = base.redirect(if limit == 0 {
-        reqwest::redirect::Policy::none()
+        wreq::redirect::Policy::none()
     } else {
-        reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() > limit {
+        wreq::redirect::Policy::custom(move |attempt| {
+            if attempt.previous.len() > limit {
                 attempt.error("too many redirects")
-            } else if https && attempt.url().scheme() != "https" {
+            } else if https && attempt.uri.scheme_str() != Some("https") {
                 attempt.error("refusing non-HTTPS redirect")
             } else {
                 attempt.follow()
@@ -331,7 +331,7 @@ async fn get_with_client(
             read_wreq_file(response, fetch).await
         }
         Http::Plain(client) => {
-            let mut response = client.get(target).send().await.map_err(transport)?;
+            let response = client.get(target).send().await.map_err(transport)?;
             let content_length = response.content_length();
             let content_type = check(
                 response.status(),
@@ -343,7 +343,9 @@ async fn get_with_client(
                 .map(|len| (len as usize).min(fetch.max_bytes))
                 .unwrap_or(0);
             let mut bytes = Vec::with_capacity(cap);
-            while let Some(chunk) = response.chunk().await.map_err(transport)? {
+            let mut stream = response.bytes_stream();
+            while let Some(chunk) = futures_util::StreamExt::next(&mut stream).await {
+                let chunk = chunk.map_err(transport)?;
                 append(&mut bytes, &chunk, fetch)?;
             }
             Ok(File {
@@ -380,15 +382,15 @@ pub fn parse_content_range(value: &str) -> Option<(u64, Option<u64>)> {
 }
 
 fn head_of(
-    status: reqwest::StatusCode,
-    headers: &reqwest::header::HeaderMap,
+    status: wreq::StatusCode,
+    headers: &wreq::header::HeaderMap,
     content_length: Option<u64>,
     fetch: Fetch,
 ) -> Result<Head, Failure> {
-    let partial = status == reqwest::StatusCode::PARTIAL_CONTENT;
+    let partial = status == wreq::StatusCode::PARTIAL_CONTENT;
     let (start, total) = if partial {
         headers
-            .get(reqwest::header::CONTENT_RANGE)
+            .get(wreq::header::CONTENT_RANGE)
             .and_then(|value| value.to_str().ok())
             .and_then(parse_content_range)
             .ok_or_else(|| Failure::Transport("partial answer without Content-Range".to_owned()))?
@@ -460,10 +462,10 @@ pub async fn stream(
             let mut request = client.get(&target);
             if let Some((from, to)) = range {
                 request = request
-                    .header(reqwest::header::RANGE, range_value(from, to))
-                    .header(reqwest::header::ACCEPT_ENCODING, "identity");
+                    .header(wreq::header::RANGE, range_value(from, to))
+                    .header(wreq::header::ACCEPT_ENCODING, "identity");
             }
-            let mut response = tokio::time::timeout(idle, request.send())
+            let response = tokio::time::timeout(idle, request.send())
                 .await
                 .map_err(|_| stalled())?
                 .map_err(transport)?;
@@ -476,11 +478,12 @@ pub async fn stream(
             if !head(&answer) {
                 return Ok(());
             }
-            while let Some(piece) = tokio::time::timeout(idle, response.chunk())
+            let mut stream = response.bytes_stream();
+            while let Some(piece) = tokio::time::timeout(idle, futures_util::StreamExt::next(&mut stream))
                 .await
                 .map_err(|_| stalled())?
-                .map_err(transport)?
             {
+                let piece = piece.map_err(transport)?;
                 if !take(&piece)? {
                     break;
                 }
@@ -492,8 +495,8 @@ pub async fn stream(
 
 /// The answer's status and announced length checked, its `Content-Type` read.
 fn check(
-    status: reqwest::StatusCode,
-    headers: &reqwest::header::HeaderMap,
+    status: wreq::StatusCode,
+    headers: &wreq::header::HeaderMap,
     length: Option<u64>,
     fetch: Fetch,
 ) -> Result<String, Failure> {
@@ -504,7 +507,7 @@ fn check(
         return Err(Failure::TooLarge);
     }
     Ok(headers
-        .get(reqwest::header::CONTENT_TYPE)
+        .get(wreq::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_owned())
@@ -528,13 +531,13 @@ mod tests {
             max_bytes: 1024,
             ..Fetch::default()
         };
-        let mut headers = reqwest::header::HeaderMap::new();
+        let mut headers = wreq::header::HeaderMap::new();
         headers.insert(
-            reqwest::header::CONTENT_RANGE,
+            wreq::header::CONTENT_RANGE,
             "bytes 99000-99999/100000".parse().unwrap(),
         );
         let head = head_of(
-            reqwest::StatusCode::PARTIAL_CONTENT,
+            wreq::StatusCode::PARTIAL_CONTENT,
             &headers,
             Some(1000),
             fetch,
@@ -542,8 +545,8 @@ mod tests {
         .unwrap();
         assert_eq!((head.partial, head.start, head.total), (true, 99_000, Some(100_000)));
         let whole = head_of(
-            reqwest::StatusCode::OK,
-            &reqwest::header::HeaderMap::new(),
+            wreq::StatusCode::OK,
+            &wreq::header::HeaderMap::new(),
             Some(100_000),
             fetch,
         );

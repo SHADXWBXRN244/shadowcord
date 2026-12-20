@@ -158,7 +158,7 @@ impl Root {
         STATE.with(|c| c.borrow_mut().me_loaded_for = Some(me));
         let _ = self.requests.send(Request::PluginRawService {
             key: format!("{KEY_USER}{me}"),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             url: current_user_url(),
             auth: Some(tok),
             body: None,
@@ -170,7 +170,7 @@ impl Root {
     pub(in crate::ui) fn review_db_code(&mut self, code: String, cx: &mut Context<Self>) {
         let _ = self.requests.send(Request::PluginRawService {
             key: format!("{KEY_EXCHANGE}{code}"),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             url: oauth_exchange_url(&code),
             auth: None,
             body: None,
@@ -252,7 +252,7 @@ impl Root {
         let tok = token_for(self);
         let _ = self.requests.send(Request::PluginRawService {
             key: format!("{KEY_REVIEWS}{target_id}:{page}"),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             url: reviews_url(
                 &target_id.to_string(),
                 cfg.show_warning,
@@ -266,7 +266,7 @@ impl Root {
         if let Some(tok) = tok {
             let _ = self.requests.send(Request::PluginRawService {
                 key: format!("{KEY_VOTES}{target_id}"),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 url: votes_url(&target_id.to_string()),
                 auth: Some(tok),
                 body: None,
@@ -315,7 +315,7 @@ impl Root {
                         if let Some(tok) = token_for(self) {
                             let _ = self.requests.send(Request::PluginRawService {
                                 key: format!("{KEY_READ_NOTIF}{nid}"),
-                                method: reqwest::Method::PATCH,
+                                method: wreq::Method::PATCH,
                                 url: read_notification_url(nid),
                                 auth: Some(tok),
                                 body: None,
@@ -486,7 +486,7 @@ impl Root {
         let uid = target_id.to_string();
         let _ = self.requests.send(Request::PluginRawService {
             key: format!("{KEY_ADD}{target_id}"),
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             url: user_reviews_url(&uid),
             auth: Some(tok),
             body: Some(json!({ "userid": uid, "comment": trimmed })),
@@ -509,7 +509,7 @@ impl Root {
         if current_vote == Some(upvote) {
             let _ = self.requests.send(Request::PluginRawService {
                 key: format!("{KEY_VOTE}{review_id}"),
-                method: reqwest::Method::DELETE,
+                method: wreq::Method::DELETE,
                 url: vote_url(review_id),
                 auth: Some(tok),
                 body: None,
@@ -518,7 +518,7 @@ impl Root {
         } else {
             let _ = self.requests.send(Request::PluginRawService {
                 key: format!("{KEY_VOTE}{review_id}"),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 url: vote_url(review_id),
                 auth: Some(tok),
                 body: Some(json!({ "isUpvote": upvote })),
@@ -655,7 +655,7 @@ impl Root {
                                             if let Some(tok) = token_for(this) {
                                                 let _ = this.requests.send(Request::PluginRawService {
                                                     key: format!("{KEY_REPORT}{rid}"),
-                                                    method: reqwest::Method::PUT,
+                                                    method: wreq::Method::PUT,
                                                     url: reports_url(),
                                                     auth: Some(tok),
                                                     body: Some(json!({ "reviewid": rid })),
@@ -685,7 +685,7 @@ impl Root {
                                                 let act = if is_blocked { "unblock" } else { "block" };
                                                 let _ = this.requests.send(Request::PluginRawService {
                                                     key: format!("{KEY_BLOCK}{act}:{sid}"),
-                                                    method: reqwest::Method::PATCH,
+                                                    method: wreq::Method::PATCH,
                                                     url: blocks_url(),
                                                     auth: Some(tok),
                                                     body: Some(json!({ "action": act, "discordId": sid })),
@@ -711,7 +711,7 @@ impl Root {
                                             if let Some(tok) = token_for(this) {
                                                 let _ = this.requests.send(Request::PluginRawService {
                                                     key: format!("{KEY_DEL}{rid}"),
-                                                    method: reqwest::Method::DELETE,
+                                                    method: wreq::Method::DELETE,
                                                     url: user_reviews_url(&rid.to_string()),
                                                     auth: Some(tok),
                                                     body: Some(json!({ "reviewid": rid })),
@@ -1066,7 +1066,7 @@ impl Root {
                                     if let Some(t) = token_for(this) {
                                         let _ = this.requests.send(Request::PluginRawService {
                                             key: KEY_BLOCKS_LIST.to_owned(),
-                                            method: reqwest::Method::GET,
+                                            method: wreq::Method::GET,
                                             url: blocks_url(),
                                             auth: Some(t),
                                             body: None,
@@ -1126,7 +1126,7 @@ impl Root {
                                                 let _ =
                                                     this.requests.send(Request::PluginRawService {
                                                         key: format!("{KEY_BLOCK}unblock:{uid}"),
-                                                        method: reqwest::Method::PATCH,
+                                                        method: wreq::Method::PATCH,
                                                         url: blocks_url(),
                                                         auth: Some(t),
                                                         body: Some(json!({

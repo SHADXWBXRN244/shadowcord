@@ -23,7 +23,6 @@ dc-winaudio.workspace = true
 futures-util.workspace = true
 # JPEG for the Go Live preview thumbnail.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
-ndarray.workspace = true
 nnnoiseless = "0.5"
 openmls.workspace = true
 opus2.workspace = true

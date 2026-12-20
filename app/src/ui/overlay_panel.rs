@@ -914,7 +914,7 @@ impl Root {
         report.sent = true;
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/science".to_owned(),
             body: Some(body),
         });
@@ -1310,7 +1310,7 @@ mod tests {
     fn a_report_submitted_in_an_inert_run_is_refused() {
         let request = Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/science".to_owned(),
             body: Some(report_event(Some(0), "", None, None)),
         };

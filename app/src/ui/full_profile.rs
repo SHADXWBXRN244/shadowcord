@@ -1575,7 +1575,7 @@ impl Root {
         self.stores.notes.set(open.user, Some(text.clone()));
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PUT,
+            method: wreq::Method::PUT,
             route: format!("/users/@me/notes/{}", open.user),
             body: Some(serde_json::json!({"note": text})),
         });

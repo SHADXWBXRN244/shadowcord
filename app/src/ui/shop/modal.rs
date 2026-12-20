@@ -502,7 +502,7 @@ impl Root {
             }
             let _ = requests.send(crate::net::Request::Rest {
                 key: Some(key.to_owned()),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route,
                 body: None,
             });
@@ -512,10 +512,10 @@ impl Root {
 
     fn shop_send_keyed(&mut self, key: &str, write: data::Write) {
         let method = match write.method {
-            "POST" => reqwest::Method::POST,
-            "DELETE" => reqwest::Method::DELETE,
-            "PUT" => reqwest::Method::PUT,
-            _ => reqwest::Method::PATCH,
+            "POST" => wreq::Method::POST,
+            "DELETE" => wreq::Method::DELETE,
+            "PUT" => wreq::Method::PUT,
+            _ => wreq::Method::PATCH,
         };
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some(key.to_owned()),
@@ -528,10 +528,10 @@ impl Root {
     /// Sends a `data::Write` through the REST request path.
     fn shop_send(&mut self, write: data::Write) {
         let method = match write.method {
-            "POST" => reqwest::Method::POST,
-            "DELETE" => reqwest::Method::DELETE,
-            "PUT" => reqwest::Method::PUT,
-            _ => reqwest::Method::PATCH,
+            "POST" => wreq::Method::POST,
+            "DELETE" => wreq::Method::DELETE,
+            "PUT" => wreq::Method::PUT,
+            _ => wreq::Method::PATCH,
         };
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some("shop:wishlist".to_owned()),

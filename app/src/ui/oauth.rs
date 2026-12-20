@@ -1224,7 +1224,7 @@ impl Root {
             None => {
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("activity:oauth-public:{nonce}")),
-                    method: reqwest::Method::GET,
+                    method: wreq::Method::GET,
                     route: format!("/applications/{client}/public"),
                     body: None,
                 });
@@ -1268,7 +1268,7 @@ impl Root {
         self.activities.oauth = Some(Flow::new(nonce.clone(), args));
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("activity:oauth-public:{nonce}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/applications/{client_id}/public"),
             body: None,
         });
@@ -1285,13 +1285,13 @@ impl Root {
         let client = flow.args.client_id.clone();
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("activity:oauth-get:{nonce}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route,
             body: None,
         });
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("activity:oauth-disc:{nonce}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/applications/{client}/disclosures"),
             body: None,
         });
@@ -1469,7 +1469,7 @@ impl Root {
         let held = flow.chosen_guild_permissions();
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("activity:oauth-post:{}", flow.nonce)),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: authorize_post_route(&flow.args, &flow.requested),
             body: Some(post_body(
                 authorize,
@@ -1503,7 +1503,7 @@ impl Root {
                 let (nonce, client) = (flow.nonce.clone(), flow.args.client_id.clone());
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("activity:oauth-ack:{nonce}")),
-                    method: reqwest::Method::POST,
+                    method: wreq::Method::POST,
                     route: format!("/applications/{client}/disclosures"),
                     body: Some(json!({ "disclosures": ids })),
                 });
@@ -1755,7 +1755,7 @@ impl Root {
             // The application's install params name the scopes, and maybe more than one install type.
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("activity:oauth-public:{nonce}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: format!("/applications/{client}/public"),
                 body: None,
             });

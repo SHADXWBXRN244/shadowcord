@@ -194,7 +194,7 @@ impl Root {
         }
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some(key),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: route(&ids),
             body: None,
         });

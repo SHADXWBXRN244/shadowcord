@@ -80,7 +80,7 @@ impl Call {
     pub(in crate::ui) fn request_in(&self, key: &str) -> Request {
         Request::Rest {
             key: Some(key.to_owned()),
-            method: self.method.parse().unwrap_or(reqwest::Method::POST),
+            method: self.method.parse().unwrap_or(wreq::Method::POST),
             route: self.route.to_owned(),
             body: self.body.clone(),
         }
@@ -89,7 +89,7 @@ impl Call {
     fn request(&self) -> Request {
         Request::Rest {
             key: Some(FORM_KEY.to_owned()),
-            method: self.method.parse().unwrap_or(reqwest::Method::POST),
+            method: self.method.parse().unwrap_or(wreq::Method::POST),
             route: self.route.to_owned(),
             body: self.body.clone(),
         }
@@ -1185,7 +1185,7 @@ impl Root {
         form.check_asked = typed.clone();
         let _ = self.requests.send(Request::Rest {
             key: Some(USERNAME_KEY.to_owned()),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/users/@me/pomelo-attempt".to_owned(),
             body: Some(json!({"username": typed})),
         });

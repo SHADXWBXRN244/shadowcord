@@ -23,28 +23,28 @@ impl Client {
         let plain = crate::plain::builder()
             .user_agent("gravecord-fixture")
             .build()
-            .map_err(|error| Error::Transport(super::Transport::Plain(error.without_url())))?;
+            .map_err(|error| Error::Transport(super::Transport::Plain(error.without_uri())))?;
         let request = plain.post(url);
         let request = match file {
             None => request.json(payload),
             Some((name, bytes)) => request.multipart(
-                reqwest::multipart::Form::new()
+                wreq::multipart::Form::new()
                     .text("payload_json", payload.to_string())
                     .part(
                         "files[0]",
-                        reqwest::multipart::Part::bytes(bytes).file_name(name.to_owned()),
+                        wreq::multipart::Part::bytes(bytes).file_name(name.to_owned()),
                     ),
             ),
         };
         let response = request
             .send()
             .await
-            .map_err(|error| Error::Transport(super::Transport::Plain(error.without_url())))?;
+            .map_err(|error| Error::Transport(super::Transport::Plain(error.without_uri())))?;
         let status = response.status();
         let text = response
             .text()
             .await
-            .map_err(|error| Error::Transport(super::Transport::Plain(error.without_url())))?;
+            .map_err(|error| Error::Transport(super::Transport::Plain(error.without_uri())))?;
         let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         if status.is_success() {
             Ok(value)

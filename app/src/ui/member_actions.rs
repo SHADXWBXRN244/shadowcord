@@ -107,7 +107,7 @@ pub(super) fn kick_request(guild: Id, user: Id, reason: &str, key: String) -> Re
     let route = format!("/guilds/{guild}/members/{user}");
     Request::Rest {
         key: Some(key),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: if reason.is_empty() {
             route
         } else {
@@ -121,7 +121,7 @@ pub(super) fn kick_request(guild: Id, user: Id, reason: &str, key: String) -> Re
 pub(super) fn ban_request(guild: Id, user: Id, seconds: i64, reason: &str, key: String) -> Request {
     Request::Rest {
         key: Some(key),
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: dc_http::with_audit_reason(&format!("/guilds/{guild}/bans/{user}"), reason),
         body: Some(json!({"delete_message_seconds": seconds})),
     }
@@ -139,7 +139,7 @@ pub(super) fn bulk_ban_request(
     let ids: Vec<String> = user_ids.iter().map(Id::to_string).collect();
     Request::Rest {
         key: Some(key),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: dc_http::with_audit_reason(&format!("/guilds/{guild}/bulk-ban/v2"), reason),
         body: Some(json!({
             "user_ids": ids,
@@ -158,7 +158,7 @@ pub(super) fn timeout_request(
 ) -> Request {
     Request::Rest {
         key: Some(key),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: dc_http::with_audit_reason(&format!("/guilds/{guild}/members/{user}"), reason),
         body: Some(json!({"communication_disabled_until": until})),
     }
@@ -216,7 +216,7 @@ pub(super) fn member_patch_keyed(
 pub(super) fn member_patch(guild: Id, user: Id, field: &str, value: Value) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/guilds/{guild}/members/{user}"),
         body: Some(json!({ field: value })),
     }
@@ -235,7 +235,7 @@ impl Root {
         for (slot, name, colour) in names {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{FIXTURE_ROLE_KEY}{slot}")),
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/guilds/{FIXTURE}/roles"),
                 body: Some(json!({ "name": name, "color": colour, "permissions": "0" })),
             });
@@ -405,7 +405,7 @@ impl Root {
         };
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{INVITE_KEY}{user}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/channels/{channel}/invites"),
             body: Some(json!({
                 "validate": null,
@@ -575,7 +575,7 @@ impl Root {
                 let guild: Id = 1_568_692_564_637_524_109;
                 let _ = self.requests.send(Request::Rest {
                     key: Some(format!("{FIXTURE_ROLE_KEY}given")),
-                    method: reqwest::Method::PUT,
+                    method: wreq::Method::PUT,
                     route: format!("/guilds/{guild}/members/{me}/roles/{role}"),
                     body: None,
                 });
@@ -1227,7 +1227,7 @@ impl Root {
 mod tests {
     use super::*;
 
-    fn rest(request: Request) -> (reqwest::Method, String, Option<Value>) {
+    fn rest(request: Request) -> (wreq::Method, String, Option<Value>) {
         match request {
             Request::Rest {
                 method,
@@ -1242,7 +1242,7 @@ mod tests {
     #[test]
     fn kick_is_a_delete_with_the_reason_in_the_query() {
         let (method, route, body) = rest(kick_request(9, 7, "rule 3 & more", "k".into()));
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert_eq!(route, "/guilds/9/members/7?reason=rule%203%20%26%20more");
         assert_eq!(body, None);
         assert_eq!(
@@ -1255,7 +1255,7 @@ mod tests {
     fn ban_is_a_put_with_the_history_and_the_audit_reason() {
         let (method, route, body) =
             rest(ban_request(9, 7, 3600, "Breaking server rules", "k".into()));
-        assert_eq!(method, reqwest::Method::PUT);
+        assert_eq!(method, wreq::Method::PUT);
         assert_eq!(
             route,
             "/guilds/9/bans/7?__audit_reason=Breaking%20server%20rules"
@@ -1272,7 +1272,7 @@ mod tests {
             "",
             "k".into(),
         ));
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/guilds/9/members/7");
         assert_eq!(
             body,
@@ -1285,7 +1285,7 @@ mod tests {
     #[test]
     fn member_fields_go_one_at_a_time() {
         let (method, route, body) = rest(member_patch(9, 7, "mute", json!(true)));
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/guilds/9/members/7");
         assert_eq!(body, Some(json!({"mute": true})));
         let (_, _, body) = rest(member_patch(9, 7, "channel_id", Value::Null));
@@ -1306,7 +1306,7 @@ mod tests {
     fn nickname_and_roles_are_member_patches() {
         let (method, route, body) =
             rest(member_patch_keyed(9, 7, "nick", json!("Ada"), "k".into()));
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/guilds/9/members/7");
         assert_eq!(body, Some(json!({"nick": "Ada"})));
         let (_, _, body) = rest(member_patch(9, 7, "roles", json!(["1", "2"])));

@@ -75,7 +75,7 @@ pub(super) fn uninstall_confirm_subtitle(game_name: &str) -> String {
 pub(super) fn library_flags_request(app_id: &str, branch_id: &str, flags: u64) -> Request {
     Request::Rest {
         key: Some(format!("library:flags:{app_id}:{branch_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/users/@me/library/{app_id}/{branch_id}"),
         body: Some(json!({ "flags": flags })),
     }
@@ -551,7 +551,7 @@ impl Root {
         if self.requested.insert(LIBRARY_KEY.to_owned()) {
             let _ = self.requests.send(Request::Rest {
                 key: Some(LIBRARY_KEY.to_owned()),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: "/users/@me/library".to_owned(),
                 body: None,
             });
@@ -2557,7 +2557,7 @@ mod tests {
         else {
             panic!("expected rest");
         };
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/users/@me/library/1001/2002");
         assert_eq!(body, Some(json!({ "flags": 6 })));
         assert_eq!(dc_intl::t("tKobzb"), "Application Actions");

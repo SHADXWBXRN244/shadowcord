@@ -143,7 +143,7 @@ impl Root {
     pub(super) fn request_insights(&mut self, guild: Id) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{COUNTS_PREFIX}{guild}")),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/guilds/{guild}?with_counts=true"),
             body: None,
         });
@@ -169,7 +169,7 @@ impl Root {
         ] {
             let _ = self.requests.send(Request::Rest {
                 key: Some(format!("{STATS_PREFIX}{guild}")),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: format!(
                     "/guilds/{guild}/analytics/{route}?start={start}&end={end}&interval=2"
                 ),
@@ -382,7 +382,7 @@ impl Root {
         state.key = Some(key.clone());
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{HANDOFF_PREFIX}{guild}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/auth/handoff".to_owned(),
             body: Some(json!({ "key": key })),
         });

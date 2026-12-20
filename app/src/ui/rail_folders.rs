@@ -438,7 +438,7 @@ pub(super) fn drop_move(source: Id, over: Over) -> (Id, Id, bool, bool) {
 pub(super) fn guild_folders_request(patch: &str) -> Option<crate::net::Request> {
     (!patch.is_empty()).then(|| crate::net::Request::Rest {
         key: None,
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: "/users/@me/settings-proto/1".to_owned(),
         body: Some(json!({"settings": patch})),
     })
@@ -1708,7 +1708,7 @@ mod tests {
         else {
             panic!("a patch makes a request");
         };
-        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(method, wreq::Method::PATCH);
         assert_eq!(route, "/users/@me/settings-proto/1");
         assert_eq!(body.as_object().unwrap().len(), 1);
         let sent = decode(body["settings"].as_str().unwrap());

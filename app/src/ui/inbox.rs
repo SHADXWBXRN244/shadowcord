@@ -523,7 +523,7 @@ impl Root {
         if !patch.is_empty() {
             let _ = self.requests.send(crate::net::Request::Rest {
                 key: None,
-                method: reqwest::Method::PATCH,
+                method: wreq::Method::PATCH,
                 route: "/users/@me/settings-proto/1".to_owned(),
                 body: Some(serde_json::json!({ "settings": patch })),
             });
@@ -572,7 +572,7 @@ impl Root {
     pub(super) fn delete_recent_mention(&mut self, message: Id, cx: &mut Context<Self>) {
         let _ = self.requests.send(crate::net::Request::Rest {
             key: None,
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: format!("/users/@me/mentions/{message}"),
             body: None,
         });

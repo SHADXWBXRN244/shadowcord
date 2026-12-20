@@ -51,7 +51,7 @@ pub(crate) fn patch_default_reaction_request(
     };
     Request::Rest {
         key: Some(DEFAULT_REACTION_PATCH_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/channels/{channel_id}"),
         body: Some(payload),
     }

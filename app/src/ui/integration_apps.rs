@@ -781,7 +781,7 @@ impl Root {
 pub(super) fn remove_app_request(guild: Id, integration: &str) -> crate::net::Request {
     crate::net::Request::Rest {
         key: None,
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/guilds/{guild}/integrations/{integration}"),
         body: None,
     }

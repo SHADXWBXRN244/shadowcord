@@ -27,7 +27,7 @@ pub(super) const ROLE_CONN_UNASSIGN_PREFIX: &str = "role-conn:unassign:";
 pub(crate) fn unassign_guild_role_connection_request(guild_id: Id, role_id: Id) -> Request {
     Request::Rest {
         key: Some(format!("{ROLE_CONN_UNASSIGN_PREFIX}{guild_id}:{role_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild_id}/roles/{role_id}/connections/unassign"),
         body: Some(json!({})),
     }
@@ -1172,7 +1172,7 @@ impl Root {
                                                                 key: Some(format!(
                                                                     "{ROLE_CONN_ASSIGN_PREFIX}{guild_id}:{role_id}"
                                                                 )),
-                                                                method: reqwest::Method::POST,
+                                                                method: wreq::Method::POST,
                                                                 route: format!(
                                                                     "/guilds/{guild_id}/roles/{role_id}/connections"
                                                                 ),
@@ -1278,7 +1278,7 @@ mod tests {
         assert_eq!(dc_intl::t("vytvJF"), "Leave Linked Role");
         match unassign_guild_role_connection_request(10, 20) {
             Request::Rest { method, route, .. } => {
-                assert_eq!(method, reqwest::Method::POST);
+                assert_eq!(method, wreq::Method::POST);
                 assert_eq!(route, "/guilds/10/roles/20/connections/unassign");
             }
             _ => panic!("expected Rest request"),

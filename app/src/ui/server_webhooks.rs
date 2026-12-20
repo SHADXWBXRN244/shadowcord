@@ -212,7 +212,7 @@ impl Root {
         };
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{WEBHOOK_SAVED_PREFIX}{guild}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/webhooks/{id}"),
             body: Some(body.clone()),
         });
@@ -892,7 +892,7 @@ impl Root {
                         move |this, _, _| {
                             let _ = this.requests.send(Request::Rest {
                                 key: Some(format!("{WEBHOOK_SAVED_PREFIX}{guild}")),
-                                method: reqwest::Method::DELETE,
+                                method: wreq::Method::DELETE,
                                 route: format!("/webhooks/{id}"),
                                 body: None,
                             });

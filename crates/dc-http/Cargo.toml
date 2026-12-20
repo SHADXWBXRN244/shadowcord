@@ -7,10 +7,10 @@ publish.workspace = true
 
 [dependencies]
 dc-proto.workspace = true
-reqwest.workspace = true
+url.workspace = true
 wreq.workspace = true
 wreq-util.workspace = true
-# The body of an upload that reports its progress: both are already in the build through reqwest.
+# The body of an upload that reports its progress: both are already in the build through wreq.
 bytes = "1"
 http-body = "1"
 serde.workspace = true

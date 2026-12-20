@@ -23,7 +23,7 @@ pub(super) fn bulk_ack_requests(reads: &[(Id, Id)]) -> Vec<Request> {
         .chunks(CHUNK)
         .map(|chunk| Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: "/read-states/ack-bulk".to_owned(),
             body: Some(json!({
                 "read_states": chunk
@@ -86,7 +86,7 @@ impl Root {
             let entity = if latest > 0 { latest } else { now };
             let _ = self.requests.send(Request::Rest {
                 key: None,
-                method: reqwest::Method::POST,
+                method: wreq::Method::POST,
                 route: format!("/guilds/{guild}/ack/{GUILD_EVENT}/{entity}"),
                 body: Some(json!({})),
             });
@@ -169,7 +169,7 @@ mod tests {
         else {
             panic!("not rest");
         };
-        assert_eq!(*method, reqwest::Method::POST);
+        assert_eq!(*method, wreq::Method::POST);
         assert_eq!(route, "/read-states/ack-bulk");
         let list = body["read_states"].as_array().expect("list");
         assert_eq!(list.len(), 100);

@@ -2691,7 +2691,7 @@ mod tests {
                 );
                 let writes = open.pending.writes(&open.saved.equipped);
                 assert_eq!(writes.len(), 1);
-                assert_eq!(writes[0].method, reqwest::Method::PATCH);
+                assert_eq!(writes[0].method, wreq::Method::PATCH);
                 assert_eq!(writes[0].route, "/users/@me/profile");
                 assert_eq!(
                     writes[0].body,
@@ -2750,7 +2750,7 @@ mod tests {
                 assert!(open.has_own_theme_colors());
                 let writes = open.pending.writes(&open.saved.equipped);
                 assert_eq!(writes.len(), 1);
-                assert_eq!(writes[0].method, reqwest::Method::PATCH);
+                assert_eq!(writes[0].method, wreq::Method::PATCH);
                 assert_eq!(writes[0].route, "/guilds/100/profile/@me");
                 assert_eq!(
                     writes[0].body,

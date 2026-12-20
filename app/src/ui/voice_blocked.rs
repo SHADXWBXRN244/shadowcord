@@ -593,7 +593,7 @@ impl Root {
         }
         let _ = self.requests.send(crate::net::Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: group_warning_ack_route(channel),
             body: None,
         });

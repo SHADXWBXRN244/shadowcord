@@ -168,7 +168,7 @@ impl Root {
                                         |this, _, _, _| {
                                             let _ = this.requests.send(Request::Rest {
                                                 key: Some(CREATE_KEY.to_owned()),
-                                                method: reqwest::Method::POST,
+                                                method: wreq::Method::POST,
                                                 route: "/users/@me/invites".to_owned(),
                                                 body: Some(serde_json::json!({})),
                                             });
@@ -181,7 +181,7 @@ impl Root {
                                             .on_click(cx.listener(|this, _, _, _| {
                                                 let _ = this.requests.send(Request::Rest {
                                                     key: Some(REVOKE_KEY.to_owned()),
-                                                    method: reqwest::Method::DELETE,
+                                                    method: wreq::Method::DELETE,
                                                     route: "/users/@me/invites".to_owned(),
                                                     body: None,
                                                 });

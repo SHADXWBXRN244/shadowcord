@@ -79,7 +79,7 @@ fn patches(queue: &mut RequestQueue) -> Vec<Value> {
             route,
             body,
         } = request
-            && method == reqwest::Method::PATCH
+            && method == wreq::Method::PATCH
             && route == "/users/@me/scheduled-messages/9"
         {
             assert_eq!(key.as_deref(), Some("scheduled-update:text:9"));

@@ -239,7 +239,7 @@ pub fn leaderboard_notifications_request(
     };
     Request::Rest {
         key: None,
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/guilds/{guild_id}"),
         body: Some(json!({ "system_channel_flags": flags })),
     }

@@ -49,7 +49,7 @@ impl Root {
         }
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some(key),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: format!("/content-inventory/users/@me/similar-games/{game}"),
             body: None,
         });

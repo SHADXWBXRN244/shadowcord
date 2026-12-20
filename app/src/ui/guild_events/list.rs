@@ -528,7 +528,7 @@ impl Root {
             self.stores
                 .scheduled_events
                 .remove_rsvp(event, None, me.id, RESPONSE_INTERESTED);
-            (reqwest::Method::DELETE, None, "rm", RESPONSE_INTERESTED)
+            (wreq::Method::DELETE, None, "rm", RESPONSE_INTERESTED)
         } else if interested && rid.is_some() {
             // Opt out of a single occurrence while remaining interested in the series (`response: 0`),
             // or delete the recurrence-level positive RSVP if the user was not interested in the series.
@@ -548,7 +548,7 @@ impl Root {
                     },
                 );
                 (
-                    reqwest::Method::PUT,
+                    wreq::Method::PUT,
                     Some(serde_json::json!({"response": RESPONSE_UNINTERESTED})),
                     "add",
                     RESPONSE_UNINTERESTED,
@@ -557,7 +557,7 @@ impl Root {
                 self.stores
                     .scheduled_events
                     .remove_rsvp(event, rid, me.id, RESPONSE_INTERESTED);
-                (reqwest::Method::DELETE, None, "rm", RESPONSE_INTERESTED)
+                (wreq::Method::DELETE, None, "rm", RESPONSE_INTERESTED)
             }
         } else {
             self.stores.scheduled_events.add_rsvp(
@@ -570,7 +570,7 @@ impl Root {
                 },
             );
             (
-                reqwest::Method::PUT,
+                wreq::Method::PUT,
                 Some(serde_json::json!({"response": response_value})),
                 "add",
                 response_value,

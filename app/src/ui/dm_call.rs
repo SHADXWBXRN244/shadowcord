@@ -312,7 +312,7 @@ impl Root {
         info!("ringing a call");
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: ring_route(channel),
             body: Some(ring_body(recipients, location)),
         });
@@ -327,7 +327,7 @@ impl Root {
             .push(format!("{channel} {}", stop_ringing_body(recipients)));
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: stop_ringing_route(channel),
             body: Some(stop_ringing_body(recipients)),
         });
@@ -404,7 +404,7 @@ impl Root {
             }
             let _ = self.requests.send(Request::Rest {
                 key: Some(not_friend_key(channel, video, ring)),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: format!("/channels/{channel}/call"),
                 body: None,
             });

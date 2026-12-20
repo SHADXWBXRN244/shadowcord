@@ -700,7 +700,7 @@ impl Root {
         };
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{STATUS_KEY}{guild}:{event}:{status}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: event_route(guild, event),
             body: Some(status_body(status)),
         });
@@ -712,7 +712,7 @@ impl Root {
     pub(in crate::ui) fn end_guild_event(&mut self, guild: Id, event: Id, cx: &mut Context<Self>) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{STATUS_KEY}{guild}:{event}:3")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: event_route(guild, event),
             body: Some(status_body(3)),
         });
@@ -726,7 +726,7 @@ impl Root {
         };
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{CANCEL_KEY}{guild}:{event}")),
-            method: reqwest::Method::DELETE,
+            method: wreq::Method::DELETE,
             route: event_route(guild, event),
             body: None,
         });

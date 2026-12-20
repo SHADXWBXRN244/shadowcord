@@ -725,7 +725,7 @@ impl Root {
                             challenge,
                             super::rest_captcha::PendingRestRequest {
                                 key: key.to_owned(),
-                                method: reqwest::Method::POST,
+                                method: wreq::Method::POST,
                                 route: req.route,
                                 body: req.body,
                                 rest_context: None,
@@ -932,7 +932,7 @@ impl Root {
                             challenge,
                             super::rest_captcha::PendingRestRequest {
                                 key: key.to_owned(),
-                                method: reqwest::Method::POST,
+                                method: wreq::Method::POST,
                                 route: req.route,
                                 body: req.body,
                                 rest_context: None,
@@ -1014,7 +1014,7 @@ impl Root {
                             challenge,
                             super::rest_captcha::PendingRestRequest {
                                 key: key.to_owned(),
-                                method: reqwest::Method::POST,
+                                method: wreq::Method::POST,
                                 route: format!("/quests/creatives/{bounty_id}/claim-reward"),
                                 body: Some(req_body),
                                 rest_context: None,
@@ -4221,7 +4221,7 @@ impl Root {
             .insert(bounty_id.to_owned(), req_body.clone());
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("quests:bounty-claim:{bounty_id}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/quests/creatives/{bounty_id}/claim-reward"),
             body: Some(req_body),
         });
@@ -4320,7 +4320,7 @@ impl Root {
     fn report_video_quest_progress(&self, quest_id: &str, timestamp: f64) {
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("quests:video-progress:{quest_id}")),
-            method: reqwest::Method::POST,
+            method: wreq::Method::POST,
             route: format!("/quests/{quest_id}/video-progress"),
             body: Some(serde_json::json!({ "timestamp": timestamp })),
         });

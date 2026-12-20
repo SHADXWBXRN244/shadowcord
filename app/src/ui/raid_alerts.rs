@@ -178,7 +178,7 @@ pub(crate) fn incident_actions_request(
     });
     Request::Rest {
         key: Some(INCIDENT_ACTIONS_KEY.to_owned()),
-        method: reqwest::Method::PUT,
+        method: wreq::Method::PUT,
         route: format!("/guilds/{guild_id}/incident-actions"),
         body: Some(body),
     }
@@ -188,7 +188,7 @@ pub(crate) fn incident_actions_request(
 pub(crate) fn mark_resolved_request(guild_id: Id) -> Request {
     Request::Rest {
         key: Some(FALSE_ALARM_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/guilds/{guild_id}/auto-moderation/false-alarm"),
         body: Some(json!({})),
     }

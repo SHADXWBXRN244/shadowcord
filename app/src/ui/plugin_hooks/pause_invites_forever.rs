@@ -55,7 +55,7 @@ impl Root {
         let features = guild.features.clone();
         let _ = self.requests.send(Request::Rest {
             key: None,
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild_id}"),
             body: Some(json!({ "features": features })),
         });

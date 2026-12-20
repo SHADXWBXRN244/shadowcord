@@ -94,7 +94,7 @@ pub(crate) fn submit_safety_flow_task_request(
 ) -> Request {
     Request::Rest {
         key: Some(format!("safety-flows:submit:{task_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/safety-flows/task".to_owned(),
         body: Some(json!({
             "task_id": task_id,
@@ -108,7 +108,7 @@ pub(crate) fn submit_safety_flow_task_request(
 pub(crate) fn respond_parent_consent_request(parent_id: Id, accept: bool) -> Request {
     Request::Rest {
         key: Some(format!("safety-flows:parent:{parent_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: "/users/@me/linked-users".to_owned(),
         body: Some(json!({
             "linked_user_id": parent_id.to_string(),

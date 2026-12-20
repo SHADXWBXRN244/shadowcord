@@ -111,7 +111,7 @@ impl Root {
         ] {
             let _ = self.requests.send(Request::Rest {
                 key: Some(key),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route,
                 body: None,
             });
@@ -215,7 +215,7 @@ impl Root {
         state.pending = Some(change.clone());
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{PATCH_PREFIX}{guild}")),
-            method: reqwest::Method::PATCH,
+            method: wreq::Method::PATCH,
             route: format!("/guilds/{guild}/welcome-screen"),
             body: Some(change),
         });

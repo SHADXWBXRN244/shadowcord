@@ -343,7 +343,7 @@ pub(in crate::ui) fn squad_eligible_users_request(
     };
     Request::Rest {
         key: Some(format!("billing:squad-eligible:{sub_id}:{index}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route,
         body: None,
     }
@@ -353,7 +353,7 @@ pub(in crate::ui) fn squad_eligible_users_request(
 pub(in crate::ui) fn squad_send_invites_request(sub_id: &str, user_ids: &[String]) -> Request {
     Request::Rest {
         key: Some(format!("billing:squad-send-invites:{sub_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/users/@me/billing/subscriptions/{sub_id}/invites"),
         body: Some(json!({ "user_ids": user_ids })),
     }
@@ -368,7 +368,7 @@ pub(in crate::ui) fn cancel_squad_invite_request(sub_id: &str, invited_user_id: 
         key: Some(format!(
             "billing:squad-cancel-invite:{sub_id}:{invited_user_id}"
         )),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!(
             "/users/@me/billing/subscriptions/{sub_id}/members/{invited_user_id}/invite"
         ),
@@ -380,7 +380,7 @@ pub(in crate::ui) fn cancel_squad_invite_request(sub_id: &str, invited_user_id: 
 pub(in crate::ui) fn leave_squad_request(sub_id: &str, user_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("billing:squad-leave:{sub_id}")),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/users/@me/billing/subscriptions/{sub_id}/members/{user_id}"),
         body: None,
     }
@@ -407,7 +407,7 @@ pub fn cancel_preview_request(sub: &Subscription) -> Request {
         .collect();
     Request::Rest {
         key: Some(CANCEL_PREVIEW_KEY.to_owned()),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/users/@me/billing/subscriptions/{}/preview", sub.id),
         body: Some(json!({
             "items": kept,
@@ -420,7 +420,7 @@ pub fn cancel_preview_request(sub: &Subscription) -> Request {
 pub fn redeem_discount_offer_request(offer_id: &str) -> Request {
     Request::Rest {
         key: Some(REDEEM_OFFER_KEY.to_owned()),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/billing/user-offer/redeem".to_owned(),
         body: Some(json!({ "user_discount_offer_id": offer_id })),
     }
@@ -1842,7 +1842,7 @@ impl Root {
                                                     key: Some(
                                                         CANCEL_PREVIEW_CONFIRM_KEY.to_owned(),
                                                     ),
-                                                    method: reqwest::Method::PATCH,
+                                                    method: wreq::Method::PATCH,
                                                     route: format!(
                                                         "/users/@me/billing/subscriptions/{sub_id}"
                                                     ),
@@ -1955,7 +1955,7 @@ impl Root {
                                         if !sub_id.is_empty() && sub_id != "demo" {
                                             let _ = this.requests.send(Request::Rest {
                                                 key: Some(CANCEL_PREVIEW_CONFIRM_KEY.to_owned()),
-                                                method: reqwest::Method::PATCH,
+                                                method: wreq::Method::PATCH,
                                                 route: format!(
                                                     "/users/@me/billing/subscriptions/{sub_id}"
                                                 ),
@@ -2460,7 +2460,7 @@ impl Root {
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let _ = this.requests.send(crate::net::Request::Rest {
                                         key: Some(format!("billing:sub-preview:{sub_c}")),
-                                        method: reqwest::Method::PATCH,
+                                        method: wreq::Method::PATCH,
                                         route: format!(
                                             "/users/@me/billing/subscriptions/{sub_c}/preview"
                                         ),
@@ -2685,7 +2685,7 @@ impl Root {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         let _ = this.requests.send(crate::net::Request::Rest {
                                             key: Some(format!("billing:sub-patch:{sub_id}")),
-                                            method: reqwest::Method::PATCH,
+                                            method: wreq::Method::PATCH,
                                             route: format!(
                                                 "/users/@me/billing/subscriptions/{sub_id}"
                                             ),
@@ -4183,7 +4183,7 @@ mod tests {
         let Request::Rest { method, route, .. } = leave_squad_request("sub-99", "user-42") else {
             panic!("expected Rest");
         };
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert_eq!(
             route,
             "/users/@me/billing/subscriptions/sub-99/members/user-42"
@@ -4201,7 +4201,7 @@ mod tests {
         else {
             panic!("expected Rest");
         };
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert_eq!(
             route,
             "/users/@me/billing/subscriptions/sub-99/members/user-42/invite"
@@ -4225,13 +4225,13 @@ mod tests {
         assert!(matches!(
             squad_eligible_users_request("sub-99", 0, "alex"),
             Request::Rest { method, route, .. }
-                if method == reqwest::Method::GET
+                if method == wreq::Method::GET
                     && route == "/users/@me/billing/subscriptions/sub-99/eligible-users?index=0&query=alex"
         ));
         assert!(matches!(
             squad_send_invites_request("sub-99", &["1".to_owned(), "2".to_owned()]),
             Request::Rest { method, route, body: Some(ref b), .. }
-                if method == reqwest::Method::POST
+                if method == wreq::Method::POST
                     && route == "/users/@me/billing/subscriptions/sub-99/invites"
                     && b["user_ids"][0] == "1"
         ));

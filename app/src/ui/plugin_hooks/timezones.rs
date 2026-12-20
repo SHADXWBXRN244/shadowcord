@@ -154,7 +154,7 @@ impl Root {
         if due {
             let _ = self.requests.send(Request::PluginService {
                 key: DB_FETCH_KEY.to_owned(),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 url: format!("{}/list", cfg.db_url),
                 bearer: None,
                 body: ServiceBody::None,

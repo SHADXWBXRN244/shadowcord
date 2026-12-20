@@ -249,7 +249,7 @@ pub(crate) fn create_downtime_rule_request(
 ) -> Request {
     Request::Rest {
         key: Some(format!("family-center:downtime-create:{teen_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: format!("/family-center/{teen_id}/restricted-schedule/rule"),
         body: Some(serde_json::json!({
             "label": "",
@@ -272,7 +272,7 @@ pub(crate) fn update_downtime_rule_request(
 ) -> Request {
     Request::Rest {
         key: Some(format!("family-center:downtime-update:{teen_id}:{rule_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/family-center/{teen_id}/restricted-schedule/rules/{rule_id}"),
         body: Some(serde_json::json!({
             "label": "",
@@ -288,7 +288,7 @@ pub(crate) fn update_downtime_rule_request(
 pub(crate) fn delete_downtime_rule_request(teen_id: &str, rule_id: &str) -> Request {
     Request::Rest {
         key: Some(format!("family-center:downtime-delete:{teen_id}:{rule_id}")),
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/family-center/{teen_id}/restricted-schedule/rules/{rule_id}"),
         body: None,
     }
@@ -493,7 +493,7 @@ pub(crate) fn family_center_spending_cap_request(
 ) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("family-center:spending-cap:{teen_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: format!("/family-center/{teen_id}/settings-proto"),
         body: Some(serde_json::json!({ "settings": settings_b64 })),
     }
@@ -504,7 +504,7 @@ pub(crate) fn family_center_spending_cap_request(
 pub(crate) fn family_center_prereqs_request(teen_id: &str, link_code: &str) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("family-center:prereqs:{teen_id}")),
-        method: reqwest::Method::GET,
+        method: wreq::Method::GET,
         route: format!(
             "/family-center/connection-prerequisites?teen_id={teen_id}&link_code={link_code}"
         ),
@@ -519,7 +519,7 @@ pub(crate) fn family_center_send_link_request(
 ) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("family-center:send-link:{teen_id}")),
-        method: reqwest::Method::POST,
+        method: wreq::Method::POST,
         route: "/users/@me/linked-users".to_owned(),
         body: Some(serde_json::json!({
             "recipient_id": teen_id,
@@ -532,7 +532,7 @@ pub(crate) fn family_center_send_link_request(
 pub(crate) fn family_center_accept_link_request(other_user_id: &str) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("family-center:accept-link:{other_user_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: "/users/@me/linked-users".to_owned(),
         body: Some(serde_json::json!({
             "linked_user_id": other_user_id,
@@ -545,7 +545,7 @@ pub(crate) fn family_center_accept_link_request(other_user_id: &str) -> crate::n
 pub(crate) fn family_center_disconnect_link_request(other_user_id: &str) -> crate::net::Request {
     crate::net::Request::Rest {
         key: Some(format!("family-center:disconnect-link:{other_user_id}")),
-        method: reqwest::Method::PATCH,
+        method: wreq::Method::PATCH,
         route: "/users/@me/linked-users".to_owned(),
         body: Some(serde_json::json!({
             "linked_user_id": other_user_id,
@@ -696,7 +696,7 @@ impl Root {
         self.family_center.link_code_fetched_at = Some(Instant::now());
         let _ = self.requests.send(crate::net::Request::Rest {
             key: Some(LINK_CODE_KEY.to_owned()),
-            method: reqwest::Method::GET,
+            method: wreq::Method::GET,
             route: LINK_CODE_ROUTE.to_owned(),
             body: None,
         });
@@ -719,7 +719,7 @@ impl Root {
                                 root.family_center.link_code_fetched_at = Some(Instant::now());
                                 let _ = root.requests.send(crate::net::Request::Rest {
                                     key: Some(LINK_CODE_KEY.to_owned()),
-                                    method: reqwest::Method::GET,
+                                    method: wreq::Method::GET,
                                     route: LINK_CODE_ROUTE.to_owned(),
                                     body: None,
                                 });
@@ -3829,19 +3829,19 @@ mod tests {
         assert!(matches!(
             create_downtime_rule_request("t1", start, end, &[1, 2], true),
             Request::Rest { method, route, .. }
-                if method == reqwest::Method::POST
+                if method == wreq::Method::POST
                     && route == "/family-center/t1/restricted-schedule/rule"
         ));
         assert!(matches!(
             update_downtime_rule_request("t1", "r1", start, end, &[1], false),
             Request::Rest { method, route, .. }
-                if method == reqwest::Method::PATCH
+                if method == wreq::Method::PATCH
                     && route == "/family-center/t1/restricted-schedule/rules/r1"
         ));
         assert!(matches!(
             delete_downtime_rule_request("t1", "r1"),
             Request::Rest { method, route, .. }
-                if method == reqwest::Method::DELETE
+                if method == wreq::Method::DELETE
                     && route == "/family-center/t1/restricted-schedule/rules/r1"
         ));
     }

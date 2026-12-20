@@ -280,7 +280,7 @@ pub(super) fn accounts_of(list: &[Value]) -> Vec<Account> {
 pub(super) fn account_removal(account: &Account) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: super::connection_card::connection_route(&account.kind, &account.id),
         body: None,
     }
@@ -366,7 +366,7 @@ pub(super) fn apps_of(list: &[Value]) -> Vec<App> {
 pub(super) fn app_removal(app: &App) -> Request {
     Request::Rest {
         key: None,
-        method: reqwest::Method::DELETE,
+        method: wreq::Method::DELETE,
         route: format!("/oauth2/tokens/{}", app.token),
         body: None,
     }
@@ -1030,7 +1030,7 @@ mod tests {
         let Request::Rest { method, route, .. } = request else {
             panic!("a rest request");
         };
-        assert_eq!(method, reqwest::Method::DELETE);
+        assert_eq!(method, wreq::Method::DELETE);
         assert_eq!(route, "/users/@me/connections/bluesky/did%3Aplc%3A42");
     }
 

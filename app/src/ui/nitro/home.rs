@@ -566,7 +566,7 @@ impl Root {
             self.nitro.rewards_requested = true;
             let _ = self.requests.send(Request::Rest {
                 key: Some(REWARDS_KEY.to_owned()),
-                method: reqwest::Method::GET,
+                method: wreq::Method::GET,
                 route: "/users/@me/program-rewards".to_owned(),
                 body: None,
             });
