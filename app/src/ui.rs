@@ -18928,6 +18928,18 @@ impl Root {
     }
 
     fn composer_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        self.composer_bar_in(false, cx)
+    }
+
+    /// The composer; `overlay` for the one the overlay's Chat widget draws in its own window. That one measures its
+    /// box under its own anchor, so each condenses its buttons by its own width (each `ChannelTextAreaContainer`
+    /// observes its own text area, module 255397 in live-1204), and leaves the main view's composer region alone.
+    fn composer_bar_in(&self, overlay: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let anchor = if overlay {
+            "overlay-composer-box"
+        } else {
+            "composer-box"
+        };
         // A thread's composer quotes its name: Message "name".
         // Module 480870: "Message {channel}" (`8lzR/R`, a DM's `4c+CAx`) with the channel's name as module 47167
         // writes it (`#name`, `@name`, `"thread"`).
@@ -19215,7 +19227,7 @@ impl Root {
         let measured = self
             .tip_anchors
             .borrow()
-            .get("composer-box")
+            .get(anchor)
             .map(|bounds| f32::from(bounds.size.width) + composer_border * 2.);
         let condensed = composer_buttons_condensed(bot_dm, measured);
         // Module 307069 (`ChannelPremiumGiftButton`) + Module 620301/990820 unified Gift options popover:
@@ -19671,14 +19683,14 @@ impl Root {
             }))
             .children(self.find_reply_navigator_bar(cx))
             .children(self.guide_channel_action_bar(false, cx))
-            .child(self.regions.composer_probe())
+            .when(!overlay, |this| this.child(self.regions.composer_probe()))
             .child({
                 let composer_border = if detached.is_some() { 0. } else { 1. };
                 let composer_box = div()
                     .parity_with_border("composer", composer_border)
                     .relative()
                     .children(settings::client_theme::cover(8.))
-                    .child(self.composer_box_probe(composer_border))
+                    .child(self.composer_box_probe(composer_border, anchor))
                     .children(self.autocomplete_popup(cx))
                     .children(self.slash_popup(cx))
                     .children(self.option_popup(cx))
@@ -19949,10 +19961,10 @@ fn composer_buttons_condensed(bot_dm: bool, border_box_width: Option<f32>) -> bo
 }
 
 impl Root {
-    /// The composer box's `composer-box` anchor, inside its border (`1px` normally, `0px` when a
-    /// detached theme panel paints an overlay border). Like the official resize observer it redraws
-    /// once more when the measured width crosses the condensing width.
-    fn composer_box_probe(&self, border: f32) -> impl IntoElement {
+    /// The composer box's `anchor` (`composer-box` in the main window), inside its border (`1px` normally, `0px`
+    /// when a detached theme panel paints an overlay border). Like the official resize observer it redraws once more
+    /// when the measured width crosses the condensing width.
+    fn composer_box_probe(&self, border: f32, anchor: &'static str) -> impl IntoElement {
         let anchors = self.tip_anchors.clone();
         canvas(
             move |bounds, window, _| {
@@ -19962,10 +19974,10 @@ impl Root {
                         Some(f32::from(bounds.size.width) + border * 2.),
                     )
                 };
-                let before = anchors.borrow().get("composer-box").is_some_and(condensed);
+                let before = anchors.borrow().get(anchor).is_some_and(condensed);
                 anchors
                     .borrow_mut()
-                    .insert(SharedString::new_static("composer-box"), bounds);
+                    .insert(SharedString::new_static(anchor), bounds);
                 if before != condensed(&bounds) {
                     regions::notify_root_next_frame(window);
                 }

@@ -36,9 +36,11 @@ const ROUND_HOVER: u32 = 0x1c1d23cc;
 /// `wrapper_yjvjn7.unlocked`: `rgba(0,0,0,.16)` and `hsla(0,0%,100%,.16)`.
 const BOX: u32 = 0x00000029;
 const BOX_BORDER: u32 = 0xffffff29;
-/// `animationWrapper_yoCgi_`: `#131318`; hovered when clickable `rgba(28,29,35,.95)`.
+/// `animationWrapper_yoCgi_`: `#131318` in a 1 px border. Its `.clickable:hover` rule never matches (`clickable` sits on
+/// the container inside it), and its `box-shadow: var(--shadow-border) var(--shadow-high)` lacks the comma between the
+/// two shadows, so it computes to none: no hover background and no shadow.
 const TOAST: u32 = 0x131318ff;
-const TOAST_HOVER: u32 = 0x1c1d23f2;
+const TOAST_BORDER: f32 = 1.;
 
 /// The scrim's transition: `opacity .2s ease`.
 pub(super) const SCRIM: super::motion::Css =
@@ -761,7 +763,9 @@ impl Root {
 pub(super) struct DrawnToast {
     pub id: u64,
     pub toast: Toast,
+    /// Its place in the list (`index`, which sets its z-index) and in the layout (`computeLayout`'s index).
     pub index: usize,
+    pub place: usize,
     pub top: f32,
     pub height: f32,
     pub locked: bool,
@@ -814,10 +818,13 @@ impl Root {
         &self,
         id: u64,
         toast: &Toast,
+        content_opacity: f32,
+        fill_height: bool,
+        measure: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let group = gpui::SharedString::from(format!("overlay-toast-{id}"));
-        let clickable = toast.click.is_some();
+        let click = toast.click;
         // `game:{id}`: the welcome nudge's game (`er` of module 348639). Its 40 px slot (`avatar_yoCgi_`) stays empty
         // while the application or its picture is unknown, as `er` renders nothing inside it.
         let game = toast
@@ -912,12 +919,28 @@ impl Root {
             .hint
             .as_ref()
             .filter(|_| !toast.hint_locked_only || (locked && !expanded));
-        div()
-            .id(group.clone())
-            .group(group.clone())
-            .occlude()
-            .relative()
+        let body_lines = toast
+            .max_lines
+            .map(|lines| if expanded { lines * 2 } else { lines });
+        let body_el = if let Some(markdown) = toast.body_markdown.as_ref() {
+            Some(self.overlay_toast_markdown(markdown, body_lines))
+        } else {
+            toast.body.as_ref().map(|body| {
+                self.overlay_rich(
+                    body,
+                    (14., 18., 400.),
+                    onyx("--interactive-text-default"),
+                    body_lines,
+                )
+            })
+        };
+        let card_shell = div()
+            .id(gpui::SharedString::from(format!("overlay-toast-card-{id}")))
             .when(!toast.pill, |this| this.w_full())
+            .when(fill_height, |this| this.h_full())
+            .overflow_hidden()
+            .flex()
+            .flex_col()
             // `nowPlayingNotificationAnimationWrapper_LCQ2_0`: `--background-base-lowest`, fully rounded, at 90%.
             .when(toast.pill, |this| {
                 this.rounded(px(300.))
@@ -925,7 +948,7 @@ impl Root {
                     .opacity(0.9)
             })
             .when(!toast.pill, |this| this.rounded(px(8.)).bg(rgba(TOAST)))
-            .border_1()
+            .border(px(TOAST_BORDER))
             .border_color(onyx("--border-subtle"))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
@@ -935,24 +958,23 @@ impl Root {
                 }
                 cx.notify();
             }))
-            .when(clickable, |this| {
-                this.cursor_pointer()
-                    .hover(|style| style.bg(rgba(TOAST_HOVER)))
-            })
+            // `clickable_yoCgi_`: every card's container has the click (`b`), whatever the notification's own is.
+            .cursor_pointer()
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .when_some(toast.click, |this, action| {
-                this.on_click(cx.listener(move |this, _, _, cx| {
-                    this.overlay_toast_click(id, action, cx);
-                    cx.stop_propagation();
-                }))
-            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.overlay_toast_card_click(id, click, cx);
+                cx.stop_propagation();
+            }))
             .child(
                 div()
+                    .flex_none()
+                    .relative()
                     .when(!toast.pill, |this| this.p(px(8.)))
                     // `nowPlayingNotificationContainer_LCQ2_0`: 8 by 12.
                     .when(toast.pill, |this| this.py(px(8.)).px(px(12.)))
                     .flex()
                     .flex_col()
+                    .opacity(content_opacity)
                     .child(
                         div().flex().children(icon_box).child(
                             div()
@@ -972,18 +994,7 @@ impl Root {
                                     ))
                                 })
                                 // `body-sm/normal`, `maxBodyLines` doubled while expanded.
-                                .when_some(toast.body.as_ref(), |this, body| {
-                                    this.child(
-                                        self.overlay_rich(
-                                            body,
-                                            (14., 18., 400.),
-                                            onyx("--interactive-text-default"),
-                                            toast.max_lines.map(|lines| {
-                                                if expanded { lines * 2 } else { lines }
-                                            }),
-                                        ),
-                                    )
-                                })
+                                .children(body_el)
                                 // `footnote/medium` in `hint_yoCgi_`.
                                 .when_some(hint, |this, hint| {
                                     this.child(div().mt(px(4.)).child(self.overlay_rich(
@@ -1026,40 +1037,157 @@ impl Root {
                             .flex()
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .child(footer)
-                    })),
-            )
-            // `DismissButton`: 8 px past the top right corner, shown while the toast is hovered.
-            .child(
-                div()
-                    .id(gpui::SharedString::from(format!(
-                        "overlay-toast-{id}-dismiss"
-                    )))
-                    .absolute()
-                    .top(px(-8.))
-                    .right(px(-8.))
-                    .size(px(24.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(16.))
-                    .border_1()
-                    .border_color(onyx("--border-subtle"))
-                    .bg(onyx("--background-base-low"))
-                    .invisible()
-                    .group_hover(group, |style| style.visible())
-                    .hover(|style| style.bg(onyx("--background-surface-high")))
-                    .cursor_pointer()
-                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.overlay_toast_click(id, ToastAction::Dismiss, cx);
-                        cx.stop_propagation();
                     }))
-                    .child(icon(
-                        "overlay_x_small",
-                        16.,
-                        onyx("--interactive-text-default"),
-                    )),
-            )
+                    .when(measure, |this| {
+                        this.child(probe(&self.overlay.bounds, format!("toast-{id}")))
+                    }),
+            );
+        // The group takes the pointer itself: an occluding card inside it would hide it from the dismiss button's
+        // group hover.
+        div()
+            .id(group.clone())
+            .group(group.clone())
+            .occlude()
+            .relative()
+            .when(!toast.pill, |this| this.w_full().rounded(px(8.)))
+            .when(toast.pill, |this| this.rounded(px(300.)))
+            .when(fill_height, |this| this.h_full())
+            .child(card_shell)
+            // `DismissButton`: 8 px past the top right corner, shown while the toast is hovered.
+            .when(content_opacity > 0.01, |this| {
+                this.child(
+                    div()
+                        .id(gpui::SharedString::from(format!(
+                            "overlay-toast-{id}-dismiss"
+                        )))
+                        .absolute()
+                        .top(px(-8.))
+                        .right(px(-8.))
+                        .size(px(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(16.))
+                        .border_1()
+                        .border_color(onyx("--border-subtle"))
+                        .bg(onyx("--background-base-low"))
+                        .invisible()
+                        .group_hover(group, |style| style.visible())
+                        .hover(|style| style.bg(onyx("--background-surface-high")))
+                        .cursor_pointer()
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.overlay_toast_click(id, ToastAction::Dismiss, cx);
+                            cx.stop_propagation();
+                        }))
+                        .child(icon(
+                            "overlay_x_small",
+                            16.,
+                            onyx("--interactive-text-default"),
+                        )),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// One toast in its `animationWrapper` (`_` of module 376113) at `pose`: at its offset from the widget's top,
+    /// 300 px wide (the pill as wide as its content), the springs' height inside its 1 px border, faded, and scaled
+    /// about its bottom middle (`transform-origin: 50% 100%`) at paint time, so its text never re-wraps. Without a pose
+    /// it is not measured yet: laid out unseen at its own height. A click's `scaleOverride` wins over the scale.
+    fn overlay_toast_card(
+        &mut self,
+        id: u64,
+        toast: &Toast,
+        pose: Option<notify::Pose>,
+        leaving: bool,
+        zone: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let now = self.overlay_now();
+        let scale = self
+            .overlay_toast_press_scale(id, now)
+            .or(pose.map(|pose| notify::drawn_scale(pose.scale)))
+            .unwrap_or(1.);
+        let shown = pose.unwrap_or(notify::Pose {
+            opacity: 0.,
+            scale: 1.,
+            offset: 0.,
+            content_opacity: 1.,
+            height: 0.,
+        });
+        let sized = pose.is_some();
+        div()
+            .debug_selector(move || {
+                format!("overlay-toast-{}-{id}", if leaving { "leaving" } else { "card" })
+            })
+            .absolute()
+            .left_0()
+            .top(px(shown.offset))
+            .when(!toast.pill, |this| this.w(px(300.)))
+            .when(toast.pill, |this| this.max_w(px(300.)))
+            .when(sized, |this| this.h(px(shown.height + 2. * TOAST_BORDER)))
+            .opacity(shown.opacity)
+            .paint_scale(scale, gpui::point(0.5, 1.))
+            .child(self.overlay_toast(id, toast, shown.content_opacity, sized, !leaving, cx))
+            .when(zone, |this| this.child(self.overlay_zone_probe()))
+            .into_any_element()
+    }
+
+    /// The text toast's markup body (`ei` of module 847181) as styled text, so the line clamp still applies. Mentions
+    /// keep their colours and medium weight without their interaction (`inlinePreview`).
+    pub(super) fn overlay_toast_markdown(
+        &self,
+        markdown: &super::overlay::ToastMarkdown,
+        lines: Option<usize>,
+    ) -> AnyElement {
+        let highlights: Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> = markdown
+            .spans
+            .iter()
+            .map(|(range, style)| {
+                let mut hl = gpui::HighlightStyle::default();
+                if style.bold {
+                    hl.font_weight = Some(FontWeight::BOLD);
+                } else if style.mention {
+                    hl.font_weight = Some(FontWeight::MEDIUM);
+                }
+                if style.italic {
+                    hl.font_style = Some(gpui::FontStyle::Italic);
+                }
+                if style.underline {
+                    hl.underline = Some(gpui::UnderlineStyle {
+                        thickness: px(1.),
+                        color: None,
+                        wavy: false,
+                    });
+                }
+                if style.strike {
+                    hl.strikethrough = Some(gpui::StrikethroughStyle {
+                        thickness: px(1.),
+                        color: None,
+                    });
+                }
+                if style.spoiler {
+                    let mask: gpui::Hsla = onyx("--background-mod-strong").into();
+                    hl.color = Some(mask);
+                    hl.background_color = Some(mask);
+                } else if style.code {
+                    hl.background_color = Some(onyx("--background-base-low").into());
+                } else if style.mention {
+                    hl.color = Some(onyx("--mention-foreground").into());
+                    hl.background_color = Some(onyx("--mention-background").into());
+                } else if style.link {
+                    hl.color = Some(onyx("--text-link").into());
+                }
+                (range.clone(), hl)
+            })
+            .collect();
+        div()
+            .text_size(px(14.))
+            .line_height(px(18.))
+            .font_weight(FontWeight(400.))
+            .text_color(onyx("--interactive-text-default"))
+            .when_some(lines, |this, lines| this.line_clamp(lines))
+            .child(gpui::StyledText::new(markdown.text.clone()).with_highlights(highlights))
             .into_any_element()
     }
 
@@ -1199,14 +1327,7 @@ impl Root {
             start(&b.1).total_cmp(&start(&a.1))
         });
         friends.truncate(max);
-        let own = self
-            .stores
-            .current_user
-            .as_ref()
-            .and_then(|me| self.stores.presence.get(me.id, None))
-            .map(|presence| presence.activities.as_slice())
-            .unwrap_or_default();
-        let joinable = dc_overlay::nudge::joinable_activity(own, Some(gaming_id)).cloned();
+        let joinable = self.overlay_joinable_activity(Some(gaming_id));
         let rows: Vec<AnyElement> = friends
             .into_iter()
             .enumerate()
@@ -1214,6 +1335,9 @@ impl Root {
                 self.overlay_friend_row(index, user, &activity, joinable.as_ref(), cx)
             })
             .collect();
+        if rows.is_empty() {
+            return None;
+        }
         Some(
             div()
                 .flex()
@@ -1485,45 +1609,51 @@ impl Root {
                     .map_or(0., |bounds| f32::from(bounds.size.height))
             })
             .collect();
-        let tops = notify::tops(&heights);
-        let first = heights.first().copied().unwrap_or(0.);
+        let laid = notify::layout(&heights);
+        let first = laid.match_height;
         let ids: Vec<u64> = listed.iter().map(|(_, id, _)| *id).collect();
         let previous = std::mem::take(&mut self.overlay.toasts_drawn);
         update_leaving(&previous, &ids, &mut self.overlay.leaving, now);
         self.overlay.toasts_drawn = listed
             .iter()
-            .enumerate()
-            .map(|(slot, (index, id, toast))| DrawnToast {
-                id: *id,
-                toast: toast.clone(),
-                index: *index,
-                top: tops[slot],
-                height: heights[slot],
-                locked,
+            .zip(&laid.slots)
+            .zip(&heights)
+            .filter_map(|(((index, id, toast), slot), height)| {
+                let (place, top) = (*slot)?;
+                Some(DrawnToast {
+                    id: *id,
+                    toast: toast.clone(),
+                    index: *index,
+                    place,
+                    top,
+                    height: *height,
+                    locked,
+                })
             })
             .collect();
-        let mut children = Vec::new();
-        // The dismissed ones go: transparent, 80% and pushed down (drawn over the listed ones once reversed).
+        let mut cards: Vec<((usize, bool), AnyElement)> = Vec::new();
+        // The dismissed ones go (`YEETED`) from the place the layout last gave them (`getLayoutSpecs`). Only their
+        // opacity, scale and transform move: their content's opacity and height keep heading where they were.
         let leaving = self.overlay.leaving.clone();
         for (gone, _) in &leaving {
-            let rest = notify::leave_pose(gone.index, gone.locked, gone.top, gone.height);
+            let content_opacity = self.overlay_spring_target((gone.id, 3)).unwrap_or(1.);
+            let kept_height = self
+                .overlay_spring_target((gone.id, 4))
+                .unwrap_or(gone.height);
+            let rest = notify::leave_pose(
+                gone.place,
+                gone.locked,
+                gone.top,
+                gone.height,
+                content_opacity,
+                kept_height,
+            );
             let pose = self.overlay_toast_pose(gone.id, rest, rest, now);
             self.overlay.animating = true;
-            let scale = notify::drawn_scale(pose.scale);
-            let width = 300.;
-            let shrink_x = width * (1. - scale) / 2.;
-            children.push(
-                div()
-                    .absolute()
-                    .left(px(shrink_x))
-                    .w(px(width - 2. * shrink_x))
-                    .top(px(pose.offset + gone.height * (1. - scale)))
-                    .opacity(pose.opacity)
-                    .child(self.overlay_toast(gone.id, &gone.toast, cx))
-                    .into_any_element(),
-            );
+            let card = self.overlay_toast_card(gone.id, &gone.toast, Some(pose), true, false, cx);
+            cards.push(((gone.index, true), card));
         }
-        for id in self
+        let gone: Vec<u64> = self
             .overlay
             .springs
             .keys()
@@ -1532,58 +1662,37 @@ impl Root {
                     && !ids.contains(id)
                     && !self.overlay.leaving.iter().any(|(gone, _)| gone.id == *id)
             })
-            .copied()
-            .collect::<Vec<_>>()
-        {
-            self.overlay.springs.remove(&id);
+            .map(|(id, _)| *id)
+            .collect();
+        for id in gone {
+            for part in 0..=4 {
+                self.overlay.springs.remove(&(id, part));
+            }
         }
-        for (slot, (index, id, toast)) in listed.iter().enumerate() {
-            let rest = notify::stack_pose(*index, locked, tops[slot], heights[slot], first);
-            let start = notify::enter_pose(locked, heights[slot], first);
-            let pose = self.overlay_toast_pose(*id, rest, start, now);
-            let stacked = locked && *index != 0;
+        self.overlay.toast_press.retain(|id, _| {
+            ids.contains(id) || self.overlay.leaving.iter().any(|(gone, _)| gone.id == *id)
+        });
+        for (((index, id, toast), slot), height) in listed.iter().zip(&laid.slots).zip(&heights) {
+            // Not measured yet: laid out unseen at its own height until the probe reports it, taking no place.
+            let pose = slot.map(|(place, top)| {
+                let rest = notify::stack_pose(place, locked, top, *height, first);
+                let start = notify::enter_pose(locked, *height, first);
+                self.overlay_toast_pose(*id, rest, start, now)
+            });
+            if pose.is_none() {
+                self.overlay.animating = true;
+            }
             let zone = *index == 0 && !toast.no_zone && !(!pinned && locked);
-            let scale = notify::drawn_scale(pose.scale);
-            // `transform-origin: 50% 100%`: the card shrinks towards its bottom middle.
-            let width = 300.;
-            let shrink_x = width * (1. - scale) / 2.;
-            let full = if stacked { first } else { heights[slot] };
-            let shrink_y = full * (1. - scale);
-            let card = div()
-                .absolute()
-                .left(px(shrink_x))
-                .w(px(width - 2. * shrink_x))
-                .top(px(pose.offset + shrink_y))
-                .opacity(pose.opacity)
-                .when(stacked, |this| {
-                    this.h(px((full * scale).max(0.))).overflow_hidden()
-                })
-                .child(
-                    div()
-                        .relative()
-                        .opacity(if stacked { 0. } else { pose.content_opacity })
-                        .child(self.overlay_toast(*id, toast, cx))
-                        .child(probe(&self.overlay.bounds, format!("toast-{id}"))),
-                )
-                .when(stacked, |this| {
-                    // The stacked ones show only their card.
-                    this.child(
-                        div()
-                            .occlude()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(onyx("--border-subtle"))
-                            .bg(rgba(TOAST)),
-                    )
-                })
-                .when(zone, |this| this.child(self.overlay_zone_probe()));
-            children.push(card.into_any_element());
+            let card = self.overlay_toast_card(*id, toast, pose, false, zone, cx);
+            cards.push(((*index, false), card));
         }
-        children.reverse();
+        let keys: Vec<(usize, bool)> = cards.iter().map(|(key, _)| *key).collect();
+        let mut cards: Vec<Option<AnyElement>> =
+            cards.into_iter().map(|(_, card)| Some(card)).collect();
+        let children: Vec<AnyElement> = notify::paint_order(&keys)
+            .into_iter()
+            .filter_map(|at| cards[at].take())
+            .collect();
         let empty = listed.is_empty() && show_empty && !locked;
         div()
             .relative()
@@ -1632,6 +1741,7 @@ mod tests {
             index: 0,
             top: 0.,
             height: 60.,
+            place: 0,
             locked: true,
         };
         let mut leaving = Vec::new();

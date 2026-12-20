@@ -788,6 +788,12 @@ impl Regions {
         Some(AnyView::from(view.clone()).cached(style).into_any_element())
     }
 
+    /// The composer form's height at its last paint.
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn composer_measured(&self) -> f32 {
+        self.composer.measured.get()
+    }
+
     /// Measures the composer form while it paints. A height that differs from the one the region was laid out at
     /// redraws the main view, which lays the region out again at the new height.
     pub(crate) fn composer_probe(&self) -> impl IntoElement {

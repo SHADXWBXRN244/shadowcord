@@ -843,6 +843,11 @@ pub(super) fn stream_preview_popout(
         .into_any_element()
 }
 
+enum ActivitySource<'a> {
+    Presence(Option<&'a [(usize, bool)]>),
+    Direct(&'a Value),
+}
+
 impl Root {
     pub(super) fn live_activity_cards(
         &self,
@@ -873,7 +878,40 @@ impl Root {
         pick: Option<&[(usize, bool)]>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        self.live_activity_cards_inner(user, surface, strong, subtle, pick, None, cx)
+        self.live_activity_cards_inner(
+            user,
+            surface,
+            strong,
+            subtle,
+            ActivitySource::Presence(pick),
+            None,
+            cx,
+        )
+    }
+
+    /// Renders a single explicit activity (such as the overlay Activity widget's `SelfPresenceStore ?? LocalActivityStore`
+    /// lookup, module 907357 `ty`), bypassing `card_presence` and visible-index mapping so custom statuses and
+    /// invisible/unshared sessions still draw the activity card.
+    pub(in crate::ui) fn live_activity_card_for(
+        &self,
+        user: Id,
+        activity: &Value,
+        surface: Surface,
+        strong: Hsla,
+        subtle: Hsla,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        self.live_activity_cards_inner(
+            user,
+            surface,
+            strong,
+            subtle,
+            ActivitySource::Direct(activity),
+            None,
+            cx,
+        )
+        .into_iter()
+        .next()
     }
 
     /// Like [`live_activity_cards_picked`], tagging nested popovers (such as Play -> Store options) with the
@@ -889,7 +927,15 @@ impl Root {
         pick: Option<&[(usize, bool)]>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        self.live_activity_cards_inner(user, surface, strong, subtle, pick, Some(hover_key), cx)
+        self.live_activity_cards_inner(
+            user,
+            surface,
+            strong,
+            subtle,
+            ActivitySource::Presence(pick),
+            Some(hover_key),
+            cx,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -899,7 +945,7 @@ impl Root {
         surface: Surface,
         strong: Hsla,
         subtle: Hsla,
-        pick: Option<&[(usize, bool)]>,
+        source: ActivitySource<'_>,
         hover_owner: Option<SharedString>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
@@ -907,8 +953,14 @@ impl Root {
         if self.is_blocked(user) || self.stores.is_ignored(user) {
             return Vec::new();
         }
-        let Some(presence) = card_presence(&self.stores.presence, user) else {
-            return Vec::new();
+        let (pick, activities, bare_direct) = match source {
+            ActivitySource::Presence(pick) => {
+                let Some(presence) = card_presence(&self.stores.presence, user) else {
+                    return Vec::new();
+                };
+                (pick, presence.visible_activities(), false)
+            }
+            ActivitySource::Direct(activity) => (None, vec![activity], true),
         };
         let bot = self.stores.users.get(&user).is_some_and(|u| u.bot);
         let guild = if surface == Surface::Popout
@@ -946,20 +998,21 @@ impl Root {
             .map_or_else(super::theme, |theme| theme.tokens);
         let card_background = palette.token("--user-profile-overlay-background");
         let now = chrono::Utc::now().timestamp_millis();
-        let activities = presence.visible_activities();
-        let stacked = pick.is_none() && !large && activities.len() > 1;
+        let stacked = !bare_direct && pick.is_none() && !large && activities.len() > 1;
         activities
             .into_iter()
             .enumerate()
             .filter(|(index, _)| {
-                pick.map_or(large || *index == 0, |pick| {
-                    pick.iter().any(|(shown, _)| shown == index)
-                })
+                bare_direct
+                    || pick.map_or(large || *index == 0, |pick| {
+                        pick.iter().any(|(shown, _)| shown == index)
+                    })
             })
             .map(|(index, activity)| {
-                let bare = pick.is_some_and(|pick| {
-                    pick.iter().any(|(shown, buttons)| *shown == index && !buttons)
-                });
+                let bare = bare_direct
+                    || pick.is_some_and(|pick| {
+                        pick.iter().any(|(shown, buttons)| *shown == index && !buttons)
+                    });
                 let app_id = field(activity, "application_id");
                 let game_record = app_id.and_then(|id| self.game_record(id));
                 let application = app_id

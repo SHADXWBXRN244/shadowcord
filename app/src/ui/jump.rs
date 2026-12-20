@@ -272,7 +272,7 @@ pub(super) struct JumpUi {
     pending: Option<Pending>,
     flash: Option<Flash>,
     /// The channel a route with a message opens: its first page is the jump's, not the newest.
-    route: Option<(Id, Id)>,
+    pub(super) route: Option<(Id, Id)>,
     /// Post-rebuild animation frames reserved to re-check edge loading once visible rows are measured.
     edge_recheck_frames: u8,
     /// The channel selected (or reopened by the first READY of the run) whose newest page has not landed yet: that

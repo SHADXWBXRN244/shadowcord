@@ -69,6 +69,8 @@ pub(super) struct PendingDm {
 enum DmRoute {
     Chat,
     Call { video: bool },
+    /// The overlay's Chat widget (`D$` with a `DM_USER` target, module 145567).
+    OverlayChat,
 }
 
 impl PendingDm {
@@ -497,6 +499,15 @@ impl Root {
         self.open_person_dm(user, DmRoute::Chat, cx);
     }
 
+    /// The DM with `user` in the overlay's Chat widget (`D$` with a `DM_USER` target, module 145567), created first
+    /// when there is none. This account has no DM with itself: nothing opens.
+    pub(super) fn open_dm_in_overlay_chat(&mut self, user: Id, cx: &mut Context<Self>) {
+        if self.stores.current_user.as_ref().is_some_and(|me| me.id == user) {
+            return;
+        }
+        self.open_person_dm(user, DmRoute::OverlayChat, cx);
+    }
+
     /// A route change only cancels the jump or the call. Text the user
     /// already submitted and a separate SidebarChat request still belong to
     /// their original recipient.
@@ -638,6 +649,10 @@ impl Root {
     }
 
     fn enter_person_dm(&mut self, channel: Id, route: DmRoute, cx: &mut Context<Self>) {
+        if matches!(route, DmRoute::OverlayChat) {
+            self.overlay_chat_select(channel, cx);
+            return;
+        }
         self.select_home(Some(channel));
         if let DmRoute::Call { video } = route {
             let active = self.stores.calls.is_call_active(channel, None);
