@@ -280,6 +280,7 @@ struct OpenSurfaces {
     nitro: bool,
     profile: bool,
     lightbox: bool,
+    events: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -333,6 +334,7 @@ fn closed_surface_evictable(
         || (!open.discover && key.starts_with("discover:img:"))
         || (!open.settings && settings_art)
         || (!open.settings && !open.profile && key.starts_with("connection-icon:"))
+        || (!open.events && key.starts_with("event-cover:"))
         || (!open.quests && (key.starts_with("quest-reward:") || key.starts_with("quests:")))
         || (!open.nitro && (key.starts_with("nitro-art:") || key.starts_with("nitro-home:")))
         || (!open.nitro
@@ -400,6 +402,7 @@ fn route_change_encoded_evictable(
     let closed_lightbox = !open.lightbox
         && (key.starts_with("lightbox:original:") || key.starts_with("lightbox:stage:"));
     let departed_route_art = (!open.discover && key.starts_with("discover:img:"))
+        || (!open.events && key.starts_with("event-cover:"))
         || (!open.quests && (key.starts_with("quest-reward:") || key.starts_with("quests:")))
         || (!open.nitro
             && (key.starts_with("nitro-art:") || key.starts_with("nitro-home:"))
@@ -763,6 +766,7 @@ impl Root {
                 nitro: !nitro_atlas_due,
                 profile: profile_open,
                 lightbox: open_surfaces.lightbox,
+                events: open_surfaces.events,
             };
             let surface_atlas_ids =
                 self.images
@@ -905,6 +909,7 @@ impl Root {
             nitro: self.nitro_open && self.guild.is_none() && self.channel.is_none(),
             profile: self.profile.is_some() || self.full_profile.is_some(),
             lightbox: self.lightbox.is_some(),
+            events: self.guild_events.is_some(),
         }
     }
 
@@ -2044,6 +2049,7 @@ mod tests {
             nitro: true,
             profile: true,
             lightbox: true,
+            events: true,
         };
         let all_closed = OpenSurfaces::default();
         let open_embeds = std::collections::HashSet::from([100u64, 200u64]);

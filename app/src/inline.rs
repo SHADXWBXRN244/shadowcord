@@ -1196,8 +1196,14 @@ fn split_line_breaks(text: &str) -> Vec<(usize, &str)> {
 
 fn shape(piece: &Piece, text: &str, window: &Window) -> ShapedLine {
     let clean = sanitize_single_line_controls(text);
+    let base_run = run_for(piece, clean.len());
+    if !crate::emoji_font::is_enabled() || clean.is_ascii() {
+        return window
+            .text_system()
+            .shape_line(SharedString::from(clean), piece.size, &[base_run], None);
+    }
     // A channel mention's name, or an emoji whose picture is not drawn, takes the colour emoji font as text does.
-    let runs = crate::emoji_font::split_run(&clean, run_for(piece, clean.len()));
+    let runs = crate::emoji_font::split_run(&clean, base_run);
     window
         .text_system()
         .shape_line(SharedString::from(clean), piece.size, &runs, None)

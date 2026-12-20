@@ -5,14 +5,16 @@
 //! looks at the selector, so `⬆️` came out as the plain arrow of a symbol font. The runs made here give those
 //! sequences the colour emoji family.
 
-use gpui::{HighlightStyle, SharedString, StyledText, TextRun};
+use gpui::{AnyElement, HighlightStyle, IntoElement, SharedString, StyledText, TextRun};
 use std::ops::Range;
 
-/// The system's colour emoji family.
-#[cfg(windows)]
-const FAMILY: Option<&str> = Some("Segoe UI Emoji");
-#[cfg(not(windows))]
+/// Disabled by default on Windows to avoid eagerly mapping `Segoe UI Emoji` (~10+ MB)
+/// and filling GPUI's 4-bpp RGBA glyph atlas for every channel name containing Unicode emoji.
 const FAMILY: Option<&str> = None;
+
+pub(crate) const fn is_enabled() -> bool {
+    FAMILY.is_some()
+}
 
 /// The byte ranges of `text` drawn with the colour emoji font: the emoji of Discord's table (`emoji_prefix`, which
 /// leaves a base character without U+FE0F to the text font) and any character followed by U+FE0F, a keycap's U+20E3
@@ -96,15 +98,16 @@ pub(crate) fn split_runs(text: &str, runs: Vec<TextRun>) -> Vec<TextRun> {
     split
 }
 
-/// `text` as a text element in the inherited style, its emoji in the colour emoji family.
-pub(crate) fn text(text: impl Into<SharedString>) -> StyledText {
+/// `text` as a text element in the inherited style, avoiding `StyledText` allocation on plain text
+/// or when no explicit emoji font override is active.
+pub(crate) fn text(text: impl Into<SharedString>) -> AnyElement {
     let text = text.into();
     let Some(family) = FAMILY else {
-        return StyledText::new(text);
+        return text.into_any_element();
     };
     let emoji = ranges(&text);
     if emoji.is_empty() {
-        return StyledText::new(text);
+        return text.into_any_element();
     }
     StyledText::new(text)
         .with_highlights(
@@ -117,6 +120,7 @@ pub(crate) fn text(text: impl Into<SharedString>) -> StyledText {
                 .into_iter()
                 .map(|range| (range, SharedString::new_static(family))),
         )
+        .into_any_element()
 }
 
 #[cfg(test)]

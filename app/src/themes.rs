@@ -1529,6 +1529,8 @@ pub fn take_unregistered_font_bytes(base_theme: Theme) -> (Vec<Vec<u8>>, Option<
     }
     if !out.is_empty() {
         GENERATION.fetch_add(1, Ordering::Relaxed);
+    } else if next_wait.is_none() {
+        rt.font_sync_gen = current_gen;
     }
     (out, next_wait)
 }
@@ -1549,8 +1551,8 @@ pub(crate) fn decode_font_bytes(data: &[u8]) -> Option<Vec<u8>> {
     is_sfnt_font(&decoded).then_some(decoded)
 }
 
-/// The most a WOFF1 file may decode to.
-const MAX_DECODED_FONT_BYTES: u64 = 64 * 1024 * 1024;
+/// The most a WOFF1 file may decode to (kept bounded to avoid large in-memory DirectWrite allocations).
+const MAX_DECODED_FONT_BYTES: u64 = 12 * 1024 * 1024;
 
 /// Whether the table directory of a WOFF1 file promises no more than [`MAX_DECODED_FONT_BYTES`], so a small file
 /// cannot ask for gigabytes.

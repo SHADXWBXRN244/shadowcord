@@ -788,16 +788,13 @@ impl Root {
             });
         }
 
-        // 2. Register any newly downloaded `@font-face` files into GPUI's DirectWrite/text system.
-        //    If a batch fails (e.g. one malformed face), register remaining faces individually so
-        //    a single bad file never blocks the rest of the theme's fonts.
+        // 2. Register any newly downloaded `@font-face` files into GPUI's DirectWrite/text system
+        //    without cloning the full font buffer batch first (registering each face individually
+        //    ensures one malformed face never blocks the rest and cuts peak RAM in half).
         let (new_fonts, next_wait) = themes::take_unregistered_font_bytes(base_theme);
         if !new_fonts.is_empty() {
-            let cows: Vec<Cow<'static, [u8]>> = new_fonts.iter().cloned().map(Cow::Owned).collect();
-            if window.text_system().add_fonts(cows).is_err() {
-                for face in new_fonts {
-                    let _ = window.text_system().add_fonts(vec![Cow::Owned(face)]);
-                }
+            for face in new_fonts {
+                let _ = window.text_system().add_fonts(vec![Cow::Owned(face)]);
             }
         }
         if let Some(delay) = next_wait {
