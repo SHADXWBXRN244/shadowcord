@@ -128,6 +128,7 @@ mod destructive;
 mod dm;
 mod dm_profile;
 mod ds;
+mod echo_watch;
 mod elapsed;
 mod embed;
 #[cfg(feature = "capture")]
@@ -349,6 +350,7 @@ mod profile_other;
 mod profile_theme;
 mod profile_voice;
 mod purchase_waivers;
+mod qos;
 mod quest_bar;
 mod quest_copy;
 mod quests;
@@ -1761,6 +1763,10 @@ pub struct Root {
     #[cfg(feature = "capture")]
     capture_friend_nickname: bool,
     notification_focused: bool,
+    /// The session's QoS state as the gateway was last told it (`qos.rs`).
+    qos: qos::State,
+    /// Sent messages whose gateway echo is awaited (`echo_watch.rs`).
+    echo_watch: echo_watch::EchoWatch,
     /// Middle-button autoscroll (`autoscroll.rs`).
     autoscroll: autoscroll::Shared,
     /// Smooth wheel scrolling (`smooth_scroll.rs`).
@@ -2795,6 +2801,8 @@ impl Root {
             #[cfg(feature = "capture")]
             capture_friend_nickname: false,
             notification_focused: false,
+            qos: qos::State::default(),
+            echo_watch: echo_watch::EchoWatch::default(),
             autoscroll: autoscroll::Shared::default(),
             smooth_scroll: smooth_scroll::Shared::default(),
             settings_views: settings::Views::default(),
@@ -3655,6 +3663,7 @@ impl Root {
             Update::System(event) => self.system_event(event, cx),
             Update::GatewayReset => self.voice_gateway_reset(cx),
             Update::GatewayConnected(connected) => {
+                self.echo_watch_connection(connected);
                 if connected {
                     let was_offline = self.vv.notices.reconnect_at.take().is_some();
                     self.vv.notices.retrying_now = false;
@@ -3768,6 +3777,9 @@ impl Root {
                 total,
             } => self.send_progress(&nonce, index, sent, total, cx),
             Update::Dispatch { name, data } => {
+                if name == "MESSAGE_CREATE" {
+                    self.echo_watch_message(&data);
+                }
                 let plugins_acted = crate::plugins::acted();
                 // Not in the pinned client: KeywordNotify's interceptor (`plugin_hooks/keyword_notify.rs`).
                 let data = self.keyword_notify_dispatch(&name, data);
@@ -5298,10 +5310,11 @@ impl Root {
                     self.live_application_batch_fetched(&key, &body, cx);
                     return;
                 }
-                if key.starts_with("presence-app:") {
+                if let Some(app) = key.strip_prefix("presence-app:").map(str::to_owned) {
                     self.live_application_fetched(&body);
                     self.public_application_answered(&key, &body);
                     self.fetched.insert(key, body);
+                    self.app_widget_record_answered(&app);
                     self.live_fetch_rev = self.live_fetch_rev.wrapping_add(1);
                     cx.notify();
                     return;
@@ -9111,6 +9124,9 @@ impl Root {
         use crate::inline::{AUTHOR_BLOCK, COMPACT_TIMESTAMP_BLOCK, TIMESTAMP_BLOCK, block_scope};
         if let Some(text) = self.file_selected_text() {
             return text;
+        }
+        if self.closed_profile_selection() {
+            return String::new();
         }
         let selection = self.selection.borrow();
         if let Some(stamp) = selection.selected_timestamp() {
@@ -20646,6 +20662,12 @@ impl Render for Root {
         if !regions::is_reused(regions::Kind::Messages) {
             self.selection.borrow_mut().begin_frame();
         }
+        if self.closed_profile_selection() {
+            self.selection.borrow_mut().clear();
+        }
+        self.selection
+            .borrow_mut()
+            .retain_profiles(|user, surface| self.profile_surface_shown(user, surface));
         if !regions::is_cached(regions::Kind::Messages) || self.hovered.is_none() {
             hover_bar::begin_frame();
         }
@@ -23472,6 +23494,7 @@ pub fn bind_focus(root: &gpui::Entity<Root>, window: &mut Window, cx: &mut App) 
         motion::set_window_visible(memory_release::window_effectively_visible(window));
         this.notification_focused = initial_active;
         this.window_blurred = !initial_active;
+        this.qos_window_active(initial_active);
         this.start_inventory_idle_timer(cx);
         this.notification_runtime.attach(window);
         this.refresh_notification_badge();
@@ -23482,6 +23505,7 @@ pub fn bind_focus(root: &gpui::Entity<Root>, window: &mut Window, cx: &mut App) 
             motion::set_window_active(active);
             this.web_frames_activation(active, cx);
             this.notification_focus_changed(active, cx);
+            this.qos_window_active(active);
             // `APP_STATE_UPDATE` to active: the gateway and the call reset their backoff.
             if activation.observe(active, Instant::now()) {
                 this.system_event(dc_gateway::SystemEvent::AppActive, cx);

@@ -229,6 +229,8 @@ impl Root {
                 .id(gpui::SharedString::from(anchor.clone()))
                 .group(group.clone())
                 .relative()
+                // Over the application widget's clickable header: its click and hover stop here.
+                .occlude()
                 .flex_none()
                 .size(px(24.))
                 .mr(px(-4.))

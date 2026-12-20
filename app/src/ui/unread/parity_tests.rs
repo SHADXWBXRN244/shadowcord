@@ -1930,3 +1930,154 @@ fn rendered_tests_show_the_default_locale() {
         });
     });
 }
+
+/// The session QoS states queued for the gateway since the last drain.
+fn qos_sent(queue: &mut RequestQueue) -> Vec<dc_proto::qos::Qos> {
+    drain(queue)
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Qos(qos) => Some(qos),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_session_qos_follows_the_window_focus_and_the_call() {
+    use dc_proto::qos::Qos;
+    with_window(|cx| {
+        let (root, mut queue, cx) = root(cx);
+        root.update(cx, |root, cx| {
+            drain(&mut queue);
+            let focused = Qos {
+                foregrounded: true,
+                rtc_connected: false,
+            };
+            let in_call = Qos {
+                foregrounded: false,
+                rtc_connected: true,
+            };
+            // Nothing is reported before the window's activation is known.
+            root.sync_qos();
+            assert_eq!(qos_sent(&mut queue), Vec::<Qos>::new());
+            // Module 903063 `Z`: every change of focus goes to the gateway, and only a change.
+            root.qos_window_active(true);
+            assert_eq!(qos_sent(&mut queue), [focused]);
+            root.qos_window_active(true);
+            assert_eq!(qos_sent(&mut queue), Vec::<Qos>::new());
+            root.qos_window_active(false);
+            assert_eq!(qos_sent(&mut queue), [Qos::default()]);
+            root.qos_window_active(true);
+            assert_eq!(qos_sent(&mut queue), [focused]);
+            root.qos_window_active(false);
+            assert_eq!(qos_sent(&mut queue), [Qos::default()]);
+            // `J`: a call's RTC connection keeps the session active without focus.
+            root.fake_dm_call(DM, cx);
+            root.on_voice_event(0, dc_voice::Event::Ping { ms: 20.0 }, cx);
+            assert_eq!(qos_sent(&mut queue), [in_call]);
+            root.qos_window_active(true);
+            assert_eq!(qos_sent(&mut queue), [focused.merged(in_call)]);
+            root.end_voice_for_session_end(cx);
+            assert_eq!(qos_sent(&mut queue), [focused]);
+        });
+    });
+}
+
+/// The expedited heartbeats asked of the gateway since the last drain.
+fn expedites(queue: &mut RequestQueue) -> Vec<std::time::Duration> {
+    drain(queue)
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::GatewayExpedite(timeout) => Some(timeout),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A message of text sent to the DM: its nonce, once the send is posted.
+fn post_text(root: &Entity<Root>, queue: &mut RequestQueue, cx: &mut VisualTestContext) -> String {
+    root.update(cx, |root, _| root.start_local_text(DM, "hello".into()));
+    drain(queue)
+        .into_iter()
+        .find_map(|request| match request {
+            Request::SendLocal { nonce, .. } => Some(nonce),
+            _ => None,
+        })
+        .expect("the send is posted")
+}
+
+/// The account's message `id` in the DM, carrying the send's nonce: the REST answer's body and the gateway's echo.
+fn own_message(id: Id, nonce: &str) -> serde_json::Value {
+    let mut message = message(id, DM, ME);
+    message["nonce"] = json!(nonce);
+    message
+}
+
+fn answer(root: &Entity<Root>, cx: &mut VisualTestContext, id: Id, nonce: &str) {
+    root.update(cx, |root, cx| {
+        root.update(
+            Update::SendResult {
+                channel: DM,
+                nonce: nonce.to_owned(),
+                outcome: crate::send_policy::Outcome::Sent(own_message(id, nonce)),
+            },
+            cx,
+        );
+    });
+}
+
+fn echo(root: &Entity<Root>, cx: &mut VisualTestContext, id: Id, nonce: &str) {
+    root.update(cx, |root, cx| {
+        dispatch(root, "MESSAGE_CREATE", own_message(id, nonce), cx)
+    });
+}
+
+fn wait(cx: &mut VisualTestContext, seconds: u64) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(seconds));
+    cx.run_until_parked();
+}
+
+#[test]
+fn a_sent_message_whose_echo_is_late_expedites_one_heartbeat() {
+    with_window(|cx| {
+        let (root, mut queue, cx) = root(cx);
+        root.update(cx, |root, cx| root.update(Update::GatewayConnected(true), cx));
+        // The echo comes after the REST answer.
+        let nonce = post_text(&root, &mut queue, cx);
+        answer(&root, cx, LAST + 1, &nonce);
+        wait(cx, 2);
+        echo(&root, cx, LAST + 1, &nonce);
+        wait(cx, 10);
+        assert_eq!(expedites(&mut queue), Vec::<std::time::Duration>::new());
+        // The echo comes before the REST answer.
+        let nonce = post_text(&root, &mut queue, cx);
+        echo(&root, cx, LAST + 2, &nonce);
+        answer(&root, cx, LAST + 2, &nonce);
+        wait(cx, 10);
+        assert_eq!(expedites(&mut queue), Vec::<std::time::Duration>::new());
+        // No echo: 5 s after the REST answer, one heartbeat that must be acknowledged within 5 s.
+        let nonce = post_text(&root, &mut queue, cx);
+        answer(&root, cx, LAST + 3, &nonce);
+        wait(cx, 4);
+        assert_eq!(expedites(&mut queue), Vec::<std::time::Duration>::new());
+        wait(cx, 1);
+        assert_eq!(
+            expedites(&mut queue),
+            [std::time::Duration::from_secs(5)]
+        );
+        // Another late echo within 30 s of it asks for nothing more.
+        let nonce = post_text(&root, &mut queue, cx);
+        answer(&root, cx, LAST + 4, &nonce);
+        wait(cx, 10);
+        assert_eq!(expedites(&mut queue), Vec::<std::time::Duration>::new());
+        // While the gateway is not established, nothing is watched.
+        root.update(cx, |root, cx| root.update(Update::GatewayConnected(false), cx));
+        wait(cx, 30);
+        let nonce = post_text(&root, &mut queue, cx);
+        answer(&root, cx, LAST + 5, &nonce);
+        wait(cx, 10);
+        assert_eq!(expedites(&mut queue), Vec::<std::time::Duration>::new());
+    });
+}
+

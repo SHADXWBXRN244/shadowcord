@@ -526,7 +526,12 @@ impl Root {
                 id,
                 self.guild,
                 &palette,
-                ("popout-status-bubble", 8. + 95., 53. + 43.),
+                (
+                    "popout-status-bubble",
+                    8. + 95.,
+                    53. + 43.,
+                    crate::inline::PROFILE_POPOUT,
+                ),
                 window,
                 cx,
             ))
@@ -598,7 +603,10 @@ impl Root {
                                 .id("popout-display-name")
                                 .cursor_pointer()
                                 .hover(|style| style.underline())
-                                .on_click(cx.listener(move |this, _, window, cx| {
+                                .on_click(cx.listener(move |this, event, window, cx| {
+                                    if this.profile_text_selected(event) {
+                                        return;
+                                    }
                                     this.profile = None;
                                     this.open_full_profile(id, window, cx);
                                 }))
@@ -606,14 +614,20 @@ impl Root {
                                 .line_height(px(24.))
                                 .font_weight(FontWeight(600.))
                                 .text_color(strong)
-                                .child(super::name_styles::probed(
-                                    super::name_styles::name(
-                                        format!("popout-name-{id}"),
-                                        display_name.clone(),
-                                        self.name_styles(&user, self.guild).as_ref(),
-                                        super::name_styles::Display::Animated,
+                                .child(self.profile_selectable(
+                                    (id, crate::inline::PROFILE_POPOUT),
+                                    crate::inline::PROFILE_NAME,
+                                    display_name.clone(),
+                                    super::name_styles::probed(
+                                        super::name_styles::name(
+                                            format!("popout-name-{id}"),
+                                            display_name.clone(),
+                                            self.name_styles(&user, self.guild).as_ref(),
+                                            super::name_styles::Display::Animated,
+                                        ),
+                                        "profile-name-styled",
                                     ),
-                                    "profile-name-styled",
+                                    cx,
                                 )),
                         )
                         // Not in the pinned client: MoreUserTags (`plugin_hooks/more_user_tags.rs`).
@@ -636,11 +650,20 @@ impl Root {
                                 .id("popout-username")
                                 .cursor_pointer()
                                 .hover(|style| style.underline())
-                                .on_click(cx.listener(move |this, _, window, cx| {
+                                .on_click(cx.listener(move |this, event, window, cx| {
+                                    if this.profile_text_selected(event) {
+                                        return;
+                                    }
                                     this.profile = None;
                                     this.open_full_profile(id, window, cx);
                                 }))
-                                .child(shown);
+                                .child(self.profile_selectable(
+                                    (id, crate::inline::PROFILE_POPOUT),
+                                    crate::inline::PROFILE_USERNAME,
+                                    shown.clone(),
+                                    shown,
+                                    cx,
+                                ));
                             // Module 297413: a concealed name carries "Streamer Mode Enabled".
                             if concealed {
                                 self.with_tip(
@@ -666,7 +689,13 @@ impl Root {
                             let target = div()
                                 .id(gpui::SharedString::from(format!("popout-pronouns-{id}")))
                                 .mr(px(2.))
-                                .child(pronouns);
+                                .child(self.profile_selectable(
+                                    (id, crate::inline::PROFILE_POPOUT),
+                                    crate::inline::PROFILE_PRONOUNS,
+                                    pronouns.clone(),
+                                    pronouns,
+                                    cx,
+                                ));
                             this.child(
                                 div()
                                     .mx(px(1.))
@@ -762,6 +791,7 @@ impl Root {
                         hide_personal_info: self.streamer_hides_personal(),
                         view_full_bio_disabled: false,
                         close_popout: true,
+                        surface: Some(crate::inline::PROFILE_POPOUT),
                     },
                     cx,
                 ))
@@ -1208,6 +1238,9 @@ pub(super) struct ClampedBioOpts {
     pub hide_personal_info: bool,
     pub view_full_bio_disabled: bool,
     pub close_popout: bool,
+    /// The profile surface whose bio can be selected (`crate::inline::PROFILE_POPOUT`...); none in the editor's
+    /// preview and the account panel's status popout.
+    pub surface: Option<u32>,
 }
 
 /// `442228.js`: returns `false` when Streamer Mode hides personal info or bio is empty.
@@ -1295,7 +1328,14 @@ impl Root {
                         // `maxBioHeight_BcddaK` once the box was found taller than 57.75px.
                         .when(truncated, |this| this.max_h(px(BIO_MAX_HEIGHT)))
                         .overflow_hidden()
-                        .child(self.bio_clamped(bio, strong, BIO_CLAMP_LINES, cut, cx))
+                        .child(self.bio_clamped(
+                            bio,
+                            strong,
+                            BIO_CLAMP_LINES,
+                            cut,
+                            opts.surface.map(|surface| (user, surface)),
+                            cx,
+                        ))
                         .on_children_prepainted(move |bounds, _, cx| {
                             let Some(height) =
                                 bounds.first().map(|bounds| f32::from(bounds.size.height))
@@ -1352,6 +1392,7 @@ impl Root {
                 hide_personal_info: self.streamer_hides_personal(),
                 view_full_bio_disabled: false,
                 close_popout: false,
+                surface: Some(crate::inline::PROFILE_DM),
             },
             cx,
         )

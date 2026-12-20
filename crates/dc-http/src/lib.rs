@@ -275,6 +275,19 @@ pub struct Client {
     /// Snapshot of the `x-super-properties` header sent when a route returned a 400 CAPTCHA challenge, so the
     /// retry sends the exact same client properties even if solving the CAPTCHA shifted window focus.
     captcha_super_properties: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// The clock skew line went out (`note_clock_skew`).
+    clock_skew_noted: AtomicBool,
+}
+
+/// More than this many seconds between the local clock and Discord's is logged once (`note_clock_skew`).
+const CLOCK_SKEW_NOTED: i64 = 5;
+
+/// The local clock minus Discord's, in whole seconds, from an answer's `Date` header (whole seconds) and the local
+/// time in ms when it came.
+fn clock_skew_secs(date: &str, local_ms: i64) -> Option<i64> {
+    let server_ms = spotify::parse_http_date_ms(date)?;
+    let skew_ms = local_ms.checked_sub(server_ms)?;
+    Some(skew_ms.checked_add(500)?.div_euclid(1000))
 }
 
 const ALT_WEBAPP_ORIGIN: &str = "https://discord.com";
@@ -885,7 +898,35 @@ impl Client {
             alt_api_base: Some(ALT_API_BASE.to_owned()),
             alt_api_origin: AtomicBool::new(false),
             captcha_super_properties: std::sync::Mutex::new(std::collections::HashMap::new()),
+            clock_skew_noted: AtomicBool::new(false),
         })
+    }
+
+    /// Once per client: the local clock is more than 5 s off Discord's by an answer's `Date` header. Every local
+    /// time in the log is off the message times by as much.
+    fn note_clock_skew(&self, headers: &HeaderMap) {
+        if self.clock_skew_noted.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(date) = headers
+            .get(reqwest::header::DATE)
+            .and_then(|value| value.to_str().ok())
+        else {
+            return;
+        };
+        let Some(local_ms) = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|since| i64::try_from(since.as_millis()).ok())
+        else {
+            return;
+        };
+        if let Some(skew) = clock_skew_secs(date, local_ms).filter(|skew| skew.abs() > CLOCK_SKEW_NOTED)
+            && !self.clock_skew_noted.swap(true, Ordering::Relaxed)
+        {
+            let side = if skew < 0 { "behind" } else { "ahead" };
+            info!("clock skew vs discord ~{skew} s (local clock {side})");
+        }
     }
 
     fn use_alt_origin(&self) -> bool {
@@ -2052,6 +2093,7 @@ impl Client {
                 }
             };
             let status = response.status();
+            self.note_clock_skew(response.headers());
             let has_set_cookie = response.headers().contains_key(reqwest::header::SET_COOKIE);
             let content_type = content_type(response.headers());
             debug!("{method} {}: {status}", log_path(route));
@@ -2870,6 +2912,17 @@ mod tests {
     use super::*;
     use dc_proto::identity::{Launch, System};
     use serde_json::json;
+
+    #[test]
+    fn clock_skew_is_the_local_clock_minus_discords() {
+        let discord_ms = spotify::parse_http_date_ms("Sun, 20 Dec 2026 07:28:21 GMT").unwrap();
+        let date = "Sun, 20 Dec 2026 07:28:21 GMT";
+        // A clock 20 s slow, the answer read 300 ms after Discord stamped it.
+        assert_eq!(clock_skew_secs(date, discord_ms - 20_000 + 300), Some(-20));
+        assert_eq!(clock_skew_secs(date, discord_ms + 7_600), Some(8));
+        assert_eq!(clock_skew_secs(date, discord_ms + 400), Some(0));
+        assert_eq!(clock_skew_secs("not a date", discord_ms), None);
+    }
 
     #[test]
     fn an_audit_reason_rides_the_route_and_leaves_as_a_header() {

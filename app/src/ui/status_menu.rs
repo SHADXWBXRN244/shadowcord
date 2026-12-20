@@ -912,7 +912,7 @@ impl Root {
                             )),
                     ),
             )
-            .child(self.status_bubble(custom_status, popout.prompt, &palette, cx));
+            .child(self.status_bubble(custom_status, popout.prompt, &palette, None, cx));
 
         let display_name = user.display_name().to_owned();
         let pronouns = body
@@ -1316,6 +1316,7 @@ impl Root {
                                     hide_personal_info: self.streamer_hides_personal(),
                                     view_full_bio_disabled: false,
                                     close_popout: true,
+                                    surface: None,
                                 },
                                 cx,
                             )
@@ -1490,6 +1491,7 @@ impl Root {
         custom: Option<ResolvedCustomStatus>,
         prompt: &'static str,
         palette: &super::dm_profile::Palette,
+        select: Option<(dc_state::Id, u32)>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let light_theme = palette
@@ -1552,7 +1554,17 @@ impl Root {
                         .line_height(px(18.))
                         .text_color(text_color)
                         .children(emoji_el)
-                        .child(div().flex_1().min_w_0().cursor_text().child(custom.text))
+                        // `statusText_rmCN9_`: selectable (`.inner_rmCN9_{user-select:text}`).
+                        .child(div().flex_1().min_w_0().cursor_text().child(
+                            self.profile_wrapped_text(
+                                select,
+                                crate::inline::PROFILE_STATUS,
+                                custom.text,
+                                text_color.into(),
+                                None,
+                                cx,
+                            ),
+                        ))
                         .into_any_element()
                 }
             }

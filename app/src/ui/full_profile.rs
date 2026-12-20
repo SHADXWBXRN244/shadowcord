@@ -8,7 +8,7 @@
 
 use super::friends::{RELATIONSHIP_FRIEND, RELATIONSHIP_INCOMING, RELATIONSHIP_OUTGOING};
 use super::profile_editor::save::{PersonalSection, WidgetData, parse_widgets};
-use super::profile_editor::widgets::{featured_app, widget_data_title};
+use super::profile_editor::widgets::widget_data_title;
 use super::profile_menu::Which;
 use super::{Root, avatar_source, color};
 use crate::editor::{Editor, EditorEvent, EditorStyle};
@@ -384,6 +384,9 @@ pub(super) struct StatusBubbleOptions {
     pub(super) max_width: f32,
     pub(super) prompt: Option<&'static str>,
     pub(super) click_to_edit: bool,
+    /// The profile surface (`crate::inline::PROFILE_MODAL` and the rest) whose selection takes the status text;
+    /// `None` leaves it unselectable.
+    pub(super) select: Option<u32>,
 }
 
 /// The platforms of module 573648 (`type`, `name`, `icon.lightPNG`, `icon.lightSVG`, `icon.darkSVG`): `isSupported` is a
@@ -1720,7 +1723,12 @@ impl Root {
             user,
             guild,
             palette,
-            ("full-profile-status-bubble", 172., 132.),
+            (
+                "full-profile-status-bubble",
+                172.,
+                132.,
+                crate::inline::PROFILE_MODAL,
+            ),
             window,
             cx,
         )
@@ -1788,13 +1796,13 @@ impl Root {
 
     /// The custom status bubble (`outer_rmCN9_`, at most 181px, its two thought dots trailing to the avatar) at
     /// `(left, top)` of the card, measured as `parity`: someone else's status, or this account's own (with "Add
-    /// Status" when it has none) that opens the custom status editor.
+    /// Status" when it has none) that opens the custom status editor. Its text is selectable on the profile `surface`.
     pub(super) fn status_bubble_at(
         &self,
         user: Id,
         guild: Option<Id>,
         palette: &super::dm_profile::Palette,
-        (parity, left, top): (&'static str, f32, f32),
+        (parity, left, top, surface): (&'static str, f32, f32, u32),
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -1810,6 +1818,7 @@ impl Root {
                 max_width: 181.,
                 prompt: None,
                 click_to_edit: false,
+                select: Some(surface),
             },
             window,
             cx,
@@ -1963,6 +1972,13 @@ impl Root {
                     cx,
                 );
                 let click_to_edit = opts.click_to_edit && me;
+                // `statusText_rmCN9_` can be selected; only the Add Status prompt is `clickable_rmCN9_`
+                // (`user-select: none`, module 804329). The text beside the emoji is one field, the lines under it
+                // the next.
+                let select = opts
+                    .select
+                    .filter(|_| !click_to_edit)
+                    .map(|surface| (user, surface));
                 let body = div()
                     .id(SharedString::from(format!("{}-{user}", opts.parity)))
                     .relative()
@@ -2023,7 +2039,14 @@ impl Root {
                                                 )
                                             })
                                             .when(!first.is_empty(), |row| {
-                                                row.child(line().whitespace_nowrap().child(first))
+                                                row.child(line().whitespace_nowrap().child(
+                                                    self.profile_text(
+                                                        select,
+                                                        crate::inline::PROFILE_STATUS,
+                                                        first,
+                                                        cx,
+                                                    ),
+                                                ))
                                             }),
                                     )
                                 })
@@ -2033,7 +2056,14 @@ impl Root {
                                             .max_w(px(content_max_w))
                                             .line_clamp(if has_emoji { 1 } else { 2 })
                                             .text_ellipsis()
-                                            .child(rest),
+                                            .child(self.profile_wrapped_text(
+                                                select,
+                                                crate::inline::PROFILE_STATUS + 1,
+                                                rest,
+                                                default,
+                                                Some(if has_emoji { 1 } else { 2 }),
+                                                cx,
+                                            )),
                                     )
                                 })
                         }
@@ -2074,6 +2104,7 @@ impl Root {
         user: Id,
         body: Option<&Value>,
         palette: &super::dm_profile::Palette,
+        select: Option<u32>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let default: Hsla = palette.token("--text-default").into();
@@ -2133,6 +2164,20 @@ impl Root {
                     .line_height(px(18.))
                     .text_color(default)
                     .child(account.name.clone());
+                // `accountNameText_O2KI4e` can be selected on a profile `select` names; the metadata under it not.
+                let name_text = match select {
+                    Some(surface) => self
+                        .profile_selectable(
+                            (user, surface),
+                            crate::inline::PROFILE_CONNECTION + index as u32,
+                            account.name.clone(),
+                            name_text,
+                            cx,
+                        )
+                        .min_w(px(0.))
+                        .into_any_element(),
+                    None => name_text.into_any_element(),
+                };
                 // `platformUrlAnchor_O2KI4e` around `accountName_O2KI4e` (2px gap) with the 16px LinkExternalSmall
                 // glyph (module 509434), underlined on hover; a platform without a profile link shows the name alone.
                 let (account_kind, account_id) = (account.kind.clone(), account.id.clone());
@@ -2156,7 +2201,10 @@ impl Root {
                                     .flex_none()
                                     .text_color(default),
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .on_click(cx.listener(move |this, event, _, cx| {
+                                if this.profile_text_selected(event) {
+                                    return;
+                                }
                                 // Not in the pinned client: OpenInApp's account view
                                 // (`plugin_hooks/open_in_app.rs`).
                                 if this.open_in_app_account(&account_kind, &account_id, cx) {
@@ -2327,11 +2375,11 @@ impl Root {
             .into_iter()
             .filter(|widget| widget.data.is_valid())
             .enumerate()
-            .map(|(index, widget)| {
+            .filter_map(|(index, widget)| {
                 let title = widget_data_title(&widget.data);
                 let key = widget.data.unique_key();
                 let open = expanded.contains(&key);
-                // An application widget with its config and identity read draws edge to edge in its card.
+                // An application widget draws edge to edge in its card.
                 let mut embedded = false;
                 let content: AnyElement = match &widget.data {
                     // `ns` / `na` of module 720060: game detail cards, Games in Rotation cut to two.
@@ -2400,75 +2448,19 @@ impl Root {
                             })
                             .into_any_element()
                     }
+                    // 591410 draws no card until the app's config with both surfaces arrived.
                     WidgetData::Application { application_id } => {
-                        let resolved = self.profile_editor_resolve_game(application_id);
-                        let featured = featured_app(application_id);
-                        let (app_name, icon_url) = featured.map_or_else(
-                            || (resolved.name, resolved.icon),
-                            |(name, url)| (name.to_owned(), Some(url)),
-                        );
-                        let picture = icon_url
-                            .as_deref()
-                            .and_then(|url| self.images.get(url).cloned())
-                            .or_else(|| {
-                                self.images
-                                    .get(&format!("profile-game:{application_id}"))
-                                    .cloned()
-                            });
-                        if let Some(laid_out) = self.app_widget_body(
+                        let ch = super::app_widget::ch_per_px(window.text_system());
+                        let laid_out = self.app_widget_body(
                             user,
                             application_id,
-                            &app_name,
-                            picture.clone(),
                             content_width + 32.,
+                            ch,
                             palette,
-                        ) {
-                            embedded = true;
-                            laid_out
-                        } else {
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(12.))
-                                .child(
-                                    div()
-                                        .size(px(48.))
-                                        .flex_none()
-                                        .rounded(px(super::theme_radii().sm_or(8.)))
-                                        .overflow_hidden()
-                                        .bg(tile_bg)
-                                        .children(picture.map(|picture| {
-                                            img(picture)
-                                                .size(px(48.))
-                                                .rounded(px(super::theme_radii().sm_or(8.)))
-                                                .object_fit(gpui::ObjectFit::Cover)
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(0.))
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(2.))
-                                        .child(
-                                            div()
-                                                .text_size(px(16.))
-                                                .line_height(px(20.))
-                                                .font_weight(FontWeight(600.))
-                                                .text_color(strong)
-                                                .child(app_name),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .line_height(px(16.))
-                                                .text_color(subtle)
-                                                .child(dc_intl::t!("EKR8Ps")),
-                                        ),
-                                )
-                                .into_any_element()
-                        }
+                            cx,
+                        )?;
+                        embedded = true;
+                        laid_out
                     }
                     WidgetData::Personal { sections, .. } => {
                         let rendered: Vec<AnyElement> = sections
@@ -2565,7 +2557,7 @@ impl Root {
                         .child(dc_intl::t!("pb2Was", numClips = clips.len()))
                         .into_any_element(),
                 };
-                self.board_widget_frame(
+                Some(self.board_widget_frame(
                     user,
                     index,
                     widget.id.as_deref(),
@@ -2575,7 +2567,7 @@ impl Root {
                     content,
                     palette,
                     cx,
-                )
+                ))
             })
             .collect()
     }
@@ -3368,7 +3360,15 @@ impl Root {
         // connection cards (`plugin_hooks/show_connections.rs`).
         let connections = self
             .connections_row(id, true, cx)
-            .or_else(|| self.full_profile_connections(id, body, &palette, cx));
+            .or_else(|| {
+                self.full_profile_connections(
+                    id,
+                    body,
+                    &palette,
+                    Some(crate::inline::PROFILE_MODAL),
+                    cx,
+                )
+            });
         let viewport = window.viewport_size();
         let geo =
             full_profile_modal_geometry(f32::from(viewport.width), f32::from(viewport.height));
@@ -3435,11 +3435,17 @@ impl Root {
                     .line_height(px(32.))
                     .font_weight(FontWeight(600.))
                     .text_color(strong)
-                    .child(super::name_styles::name(
-                        format!("full-profile-name-{}", user.id),
-                        display_name,
-                        self.name_styles(&user, open_guild).as_ref(),
-                        super::name_styles::Display::Animated,
+                    .child(self.profile_selectable(
+                        (id, crate::inline::PROFILE_MODAL),
+                        crate::inline::PROFILE_NAME,
+                        display_name.clone(),
+                        super::name_styles::name(
+                            format!("full-profile-name-{}", user.id),
+                            display_name,
+                            self.name_styles(&user, open_guild).as_ref(),
+                            super::name_styles::Display::Animated,
+                        ),
+                        cx,
                     ))
                     // Not in the pinned client: MoreUserTags (`plugin_hooks/more_user_tags.rs`).
                     .children(self.more_user_tags_profile_tag(&user, open_guild))
@@ -3466,7 +3472,13 @@ impl Root {
                         self.streamer_tip(
                             format!("full-profile-username-streamer-{id}"),
                             concealed,
-                            div().child(shown),
+                            self.profile_selectable(
+                                (id, crate::inline::PROFILE_MODAL),
+                                crate::inline::PROFILE_USERNAME,
+                                shown.clone(),
+                                shown,
+                                cx,
+                            ),
                             cx,
                         )
                     })
@@ -3479,7 +3491,13 @@ impl Root {
                         let target = div()
                             .id(SharedString::from(format!("full-profile-pronouns-{id}")))
                             .mr(px(2.))
-                            .child(pronouns);
+                            .child(self.profile_selectable(
+                                (id, crate::inline::PROFILE_MODAL),
+                                crate::inline::PROFILE_PRONOUNS,
+                                pronouns.clone(),
+                                pronouns,
+                                cx,
+                            ));
                         this.child(
                             div()
                                 .mx(px(1.))
@@ -3829,7 +3847,12 @@ impl Root {
                             .child(buttons)
                             .children(upsell)
                             .when_some(bio.filter(|_| !streamer), |this, bio| {
-                                this.child(section(None).child(self.bio(&bio, default, cx)))
+                                this.child(section(None).child(self.bio(
+                                    &bio,
+                                    default,
+                                    Some((id, crate::inline::PROFILE_MODAL)),
+                                    cx,
+                                )))
                             })
                             .child(
                                 section(Some(if user.bot {
@@ -4799,5 +4822,284 @@ mod tests {
         assert_eq!(compact.sys_pad, 32.);
         assert_eq!(compact.close_top, 40.);
         assert_eq!(compact.radius, 0.);
+    }
+}
+
+/// Text on an open profile can be selected, copied and right-clicked, and goes when the profile closes.
+#[cfg(all(test, feature = "capture"))]
+mod select_tests {
+    use super::Root;
+    use crate::inline::{
+        PROFILE_BIO, PROFILE_CONNECTION, PROFILE_MODAL, PROFILE_NAME, PROFILE_POPOUT, PROFILE_STATUS,
+        profile_block,
+    };
+    use crate::net::{RequestQueue, request_channel};
+    use crate::ui::context_menu::Target;
+    use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, VisualTestContext, point, px};
+    use serde_json::json;
+
+    const ME: u64 = 1;
+    const USER: u64 = 9;
+
+    fn run_on_big_stack(f: impl FnOnce(&mut gpui::TestAppContext) + Send + 'static) {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || f(&mut gpui::TestAppContext::single()))
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    /// The full profile of someone with `bio`, a GitHub connection and, when given, a custom `status`.
+    fn open_profile<'a>(
+        cx: &'a mut gpui::TestAppContext,
+        bio: &str,
+        status: Option<&str>,
+    ) -> (Entity<Root>, RequestQueue, &'a mut VisualTestContext) {
+        super::super::motion::force_reduced(Some(true));
+        let (requests, queue) = request_channel();
+        let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+        let (root, cx) = cx.add_window_view(|_, cx| Root::new(requests, updates, cx));
+        root.update(cx, |root, cx| {
+            root.stores.dispatch(
+                "READY",
+                &json!({
+                    "user": {"id": ME.to_string(), "username": "me"},
+                    "guilds": [],
+                    "private_channels": [{
+                        "id": "500", "type": 1,
+                        "recipients": [{"id": USER.to_string(), "username": "someone", "global_name": "Some One"}],
+                    }],
+                }),
+            );
+            if let Some(status) = status {
+                root.stores.dispatch(
+                    "PRESENCE_UPDATE",
+                    &json!({
+                        "user": {"id": USER.to_string()},
+                        "status": "online",
+                        "activities": [{"type": 4, "name": "Custom Status", "state": status}],
+                    }),
+                );
+            }
+            root.fetched.insert(
+                format!("profile:{USER}"),
+                json!({
+                    "user": {"id": USER.to_string(), "username": "someone", "global_name": "Some One"},
+                    "user_profile": {"bio": bio},
+                    "connected_accounts": [{"type": "github", "id": "77", "name": "octo", "verified": true}],
+                }),
+            );
+            root.open_full_profile_modal(USER, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        (root, queue, cx)
+    }
+
+    fn drawn(root: &Entity<Root>, field: u32, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+        drawn_on(root, PROFILE_MODAL, field, cx)
+    }
+
+    fn drawn_on(
+        root: &Entity<Root>,
+        surface: u32,
+        field: u32,
+        cx: &mut VisualTestContext,
+    ) -> Bounds<Pixels> {
+        root.read_with(cx, |root, _| {
+            root.selection
+                .borrow()
+                .drawn_bounds(profile_block(USER, surface, field))
+                .expect("profile text drawn")
+        })
+    }
+
+    /// Presses inside `from`, drags to the end of `to` and lets go; gives what Ctrl+C copies.
+    fn drag(
+        root: &Entity<Root>,
+        from: Bounds<Pixels>,
+        to: Bounds<Pixels>,
+        cx: &mut VisualTestContext,
+    ) -> String {
+        let start = point(from.left() + px(1.), from.center().y);
+        let end = point(to.right() - px(1.), to.center().y);
+        drag_between(root, start, end, cx)
+    }
+
+    fn drag_between(
+        root: &Entity<Root>,
+        start: gpui::Point<Pixels>,
+        end: gpui::Point<Pixels>,
+        cx: &mut VisualTestContext,
+    ) -> String {
+        cx.simulate_mouse_move(start, None, Modifiers::none());
+        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::none());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        root.read_with(cx, |root, _| root.selected_text())
+    }
+
+    fn right_click(at: gpui::Point<Pixels>, cx: &mut VisualTestContext) {
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    /// The custom status comes before the names (it sits in the header), so a drag from the name into the bio
+    /// leaves it out; Ctrl+C copies what is selected.
+    #[test]
+    fn a_drag_selects_from_the_name_into_the_bio() {
+        run_on_big_stack(|cx| {
+            let (root, _queue, cx) = open_profile(cx, "Hello there", Some("Out fishing"));
+            let name = drawn(&root, PROFILE_NAME, cx);
+            let bio = drawn(&root, PROFILE_BIO, cx);
+            assert_eq!(drag(&root, name, bio, cx), "Some One\nsomeone\nHello there");
+            cx.simulate_keystrokes("ctrl-c");
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()).as_deref(),
+                Some("Some One\nsomeone\nHello there")
+            );
+        });
+    }
+
+    #[test]
+    fn a_right_click_on_a_selection_opens_text_actions_with_it() {
+        run_on_big_stack(|cx| {
+            let (root, _queue, cx) = open_profile(cx, "Hello there", None);
+            let bio = drawn(&root, PROFILE_BIO, cx);
+            assert_eq!(drag(&root, bio, bio, cx), "Hello there");
+            // On the text: the block is as wide as the column.
+            right_click(point(bio.left() + px(10.), bio.center().y), cx);
+            root.read_with(cx, |root, _| {
+                let open = root.context.open.as_ref().expect("a menu opened");
+                assert!(matches!(open.target, Target::TextSelection));
+                assert_eq!(root.context.text_selection_target.as_deref(), Some("Hello there"));
+            });
+        });
+    }
+
+    #[test]
+    fn closing_the_profile_takes_its_selection_with_it() {
+        run_on_big_stack(|cx| {
+            let (root, _queue, cx) = open_profile(cx, "Hello there", None);
+            let bio = drawn(&root, PROFILE_BIO, cx);
+            assert_eq!(drag(&root, bio, bio, cx), "Hello there");
+            root.update(cx, |root, cx| root.close_full_profile(cx));
+            cx.run_until_parked();
+            root.read_with(cx, |root, _| {
+                assert_eq!(root.selected_text(), "");
+                assert!(root.selection.borrow().anchor().is_none());
+            });
+        });
+    }
+
+    /// With nothing selected a right click on a link in the bio opens the link menu, and on plain text nothing.
+    #[test]
+    fn a_right_click_in_the_bio_opens_the_link_menu_on_a_link_and_nothing_on_text() {
+        run_on_big_stack(|cx| {
+            let (root, _queue, cx) = open_profile(cx, "https://example.com\nplain words", None);
+            let first = drawn(&root, PROFILE_BIO, cx);
+            let plain = root
+                .read_with(cx, |root, _| {
+                    root.selection
+                        .borrow()
+                        .drawn_bounds(profile_block(USER, PROFILE_MODAL, PROFILE_BIO + 1))
+                })
+                .map_or(point(first.left() + px(2.), first.top() + px(27.)), |next| {
+                    point(next.left() + px(2.), next.center().y)
+                });
+            right_click(plain, cx);
+            root.read_with(cx, |root, _| assert!(root.context.open.is_none()));
+            right_click(point(first.left() + px(2.), first.top() + px(9.)), cx);
+            root.read_with(cx, |root, _| {
+                let open = root.context.open.as_ref().expect("the link menu opened");
+                assert!(matches!(open.target, Target::Link));
+                assert_eq!(root.context.link_target.as_deref(), Some("https://example.com"));
+            });
+        });
+    }
+
+    /// A status on two lines selects line by line: a drag along its first line takes that line only.
+    #[test]
+    fn the_custom_status_can_be_selected_line_by_line() {
+        run_on_big_stack(|cx| {
+            let status = "Out fishing until the sun goes down";
+            let (root, _queue, cx) = open_profile(cx, "Hello there", Some(status));
+            let bubble = drawn(&root, PROFILE_STATUS + 1, cx);
+            assert_eq!(bubble.size.height, px(36.), "two lines");
+            let (left, right) = (bubble.left() + px(1.), bubble.right() - px(1.));
+            let (first, last) = (bubble.top() + px(9.), bubble.bottom() - px(9.));
+            assert_eq!(
+                drag_between(&root, point(left, first), point(right, last), cx),
+                status
+            );
+            let copied = drag_between(&root, point(left, first), point(right, first), cx);
+            assert!(
+                !copied.is_empty() && copied.len() < status.len() && status.starts_with(&copied),
+                "{copied:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn a_connection_name_can_be_selected() {
+        run_on_big_stack(|cx| {
+            let (root, _queue, cx) = open_profile(cx, "Hello there", None);
+            let connection = drawn(&root, PROFILE_CONNECTION, cx);
+            assert_eq!(drag(&root, connection, connection, cx), "octo");
+        });
+    }
+
+    /// In the popout the name opens the full profile on a click, but not at the end of a drag that selected it.
+    #[test]
+    fn a_drag_over_the_popout_name_selects_it_without_opening_the_full_profile() {
+        run_on_big_stack(|cx| {
+            let (root, _queue, cx) = open_profile(cx, "Hello there", None);
+            root.update(cx, |root, cx| {
+                root.close_full_profile(cx);
+                let anchor = Bounds::new(point(px(300.), px(200.)), gpui::size(px(40.), px(40.)));
+                root.open_profile(USER, anchor, false, cx);
+            });
+            cx.run_until_parked();
+            let name = drawn_on(&root, PROFILE_POPOUT, PROFILE_NAME, cx);
+            assert_eq!(drag(&root, name, name, cx), "Some One");
+            root.read_with(cx, |root, _| {
+                assert!(root.profile.is_some() && root.full_profile.is_none());
+            });
+            cx.simulate_click(name.center(), Modifiers::none());
+            cx.run_until_parked();
+            root.read_with(cx, |root, _| {
+                assert_eq!(root.full_profile.as_ref().map(|open| open.user), Some(USER));
+            });
+        });
+    }
+
+    /// A click that shakes by two pixels across a letter boundary still opens the full profile.
+    #[test]
+    fn a_click_that_shakes_on_the_popout_name_still_opens_the_full_profile() {
+        run_on_big_stack(|cx| {
+            let (root, _queue, cx) = open_profile(cx, "Hello there", None);
+            root.update(cx, |root, cx| {
+                root.close_full_profile(cx);
+                let anchor = Bounds::new(point(px(300.), px(200.)), gpui::size(px(40.), px(40.)));
+                root.open_profile(USER, anchor, false, cx);
+            });
+            cx.run_until_parked();
+            let name = drawn_on(&root, PROFILE_POPOUT, PROFILE_NAME, cx);
+            // Between the fourth and fifth of "Some One"'s eight letters: one pixel each side selects a letter.
+            let boundary = name.left() + name.size.width * (3.5 / 8.);
+            drag_between(
+                &root,
+                point(boundary - px(1.), name.center().y),
+                point(boundary + px(1.), name.center().y),
+                cx,
+            );
+            root.read_with(cx, |root, _| {
+                assert_eq!(root.full_profile.as_ref().map(|open| open.user), Some(USER));
+            });
+        });
     }
 }

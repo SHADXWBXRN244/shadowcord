@@ -700,6 +700,7 @@ impl Root {
                 max_width: (width - bubble_left - 16.).clamp(42., 181.),
                 prompt: Some(prompt),
                 click_to_edit: true,
+                select: None,
             },
             window,
             cx,
@@ -1130,7 +1131,12 @@ impl Root {
                         .flex_col()
                         .gap(px(8.))
                         .child(bio_heading)
-                        .child(self.bio(&preview_bio, palette.token("--text-muted").into(), cx))
+                        .child(self.bio(
+                            &preview_bio,
+                            palette.token("--text-muted").into(),
+                            None,
+                            cx,
+                        ))
                         .into_any_element()
                 })
             } else {
@@ -1159,7 +1165,7 @@ impl Root {
                         .italic()
                         .into_any_element()
                     } else {
-                        self.bio(&preview_bio, palette.token("--text-default").into(), cx)
+                        self.bio(&preview_bio, palette.token("--text-default").into(), None, cx)
                             .into_any_element()
                     };
                     let bio_target = bio.clone();
@@ -1237,6 +1243,7 @@ impl Root {
                     hide_personal_info: self.streamer_hides_personal(),
                     view_full_bio_disabled: true,
                     close_popout: false,
+                    surface: None,
                 },
                 cx,
             )
@@ -1273,6 +1280,7 @@ impl Root {
                 user.id,
                 profile_body.as_ref(),
                 &palette,
+                None,
                 cx,
             );
             // Module 927071: existing connected accounts, then the button that opens Add Connection (`tQ`).
@@ -2993,6 +3001,31 @@ mod tests {
             });
             vcx.run_until_parked();
             assert_eq!(name(&root, &mut vcx), ("Nick".to_owned(), None));
+        });
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn the_decoration_tile_stays_hovered_with_the_pointer_on_its_remove_button() {
+        with_editor_window(|root, mut vcx| {
+            root.update(&mut vcx, |root, cx| {
+                if let Some(me) = root.stores.current_user.as_mut() {
+                    me.avatar_decoration = dc_state::collectibles::AvatarDecoration::from_value(
+                        &serde_json::json!({"asset": "a_test", "sku_id": "1"}),
+                    )
+                    .map(Box::new);
+                }
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let button = vcx
+                .debug_bounds("profile-editor-decoration-delete-button")
+                .expect("the decoration's remove button is drawn");
+            vcx.simulate_mouse_move(button.center(), None, gpui::Modifiers::none());
+            vcx.run_until_parked();
+            root.read_with(&vcx, |root, _| {
+                assert!(root.avatar_hovered("profile-editor-tile-decoration"));
+            });
         });
     }
 }

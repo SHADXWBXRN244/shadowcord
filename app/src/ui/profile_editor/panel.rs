@@ -228,8 +228,10 @@ impl Root {
         } else {
             ("clips_trash", dc_intl::t("N86XcP"), dc_intl::t(remove))
         };
+        // Not blocking the mouse: the tile under it stays hovered (`isInteracting` of module 999618), so the
+        // decoration tile keeps the real avatar and the button stays shown. Its click stops at the button.
         let control = crate::ui::keyboard::ring_when_focused(div().id(button))
-            .block_mouse_except_scroll()
+            .debug_selector(move || button.into())
             .focusable()
             .tab_index(0)
             .aria_label(label)

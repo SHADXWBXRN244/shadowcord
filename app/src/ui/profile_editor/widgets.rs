@@ -476,11 +476,10 @@ pub(in crate::ui) fn widget_data_title(data: &WidgetData) -> gpui::SharedString 
             }
         }
         WidgetData::ClipsGallery { .. } => dc_intl::t!("zY8Ghg").into(),
-        WidgetData::Application { application_id } => FEATURED
-            .iter()
-            .find(|app| app.id == application_id)
-            .map(|app| app.name.to_owned())
-            .unwrap_or_else(|| application_id.clone())
+        // The name comes from the application record (`Root::app_widget_header`); only a featured app's is known here.
+        WidgetData::Application { application_id } => featured_app(application_id)
+            .map(|(name, _)| name)
+            .unwrap_or_default()
             .into(),
     }
 }
@@ -1227,19 +1226,39 @@ impl Root {
         };
         let can_add_game = max_games_for_data(&widget.data)
             .is_some_and(|max| widget.data.games().is_some_and(|games| games.len() < max));
-        let app_icon_el = match &widget.data {
-            WidgetData::Application { application_id } => FEATURED
-                .iter()
-                .find(|app| app.id == application_id)
-                .and_then(|app| self.widget_image(&format!("{CDN}{}", app.icon)))
-                .map(|image| {
-                    div()
-                        .size(px(20.))
-                        .rounded(px(4.))
-                        .overflow_hidden()
-                        .child(img(image).size(px(20.)).rounded(px(4.)))
-                }),
+        // An application widget is named by its application record, the skeleton bar until it arrives.
+        let app_header = match &widget.data {
+            WidgetData::Application { application_id } => {
+                self.request_app_widget_record(application_id);
+                Some(self.app_widget_header(application_id))
+            }
             _ => None,
+        };
+        let app_icon_el = app_header
+            .as_ref()
+            .and_then(|header| header.icon_url.as_deref())
+            .and_then(|url| self.widget_image(url))
+            .map(|image| {
+                div()
+                    .size(px(20.))
+                    .rounded(px(4.))
+                    .overflow_hidden()
+                    .child(img(image).size(px(20.)).rounded(px(4.)))
+            });
+        let title_el = match app_header.map(|header| header.name) {
+            Some(None) => crate::ui::app_widget::text_placeholder(
+                15. * crate::ui::app_widget::ch_per_px(cx.text_system()) * 15.,
+                20.,
+                palette,
+            )
+            .into_any_element(),
+            named => div()
+                .text_size(px(15.))
+                .line_height(px(20.))
+                .font_weight(FontWeight(600.))
+                .text_color(palette.token("--text-strong"))
+                .child(named.flatten().map_or(title, gpui::SharedString::from))
+                .into_any_element(),
         };
         let header = div()
             .flex()
@@ -1259,14 +1278,7 @@ impl Root {
                             .items_center()
                             .gap(px(6.))
                             .children(app_icon_el)
-                            .child(
-                                div()
-                                    .text_size(px(15.))
-                                    .line_height(px(20.))
-                                    .font_weight(FontWeight(600.))
-                                    .text_color(palette.token("--text-strong"))
-                                    .child(title),
-                            ),
+                            .child(title_el),
                     )
                     .children(subtitle.map(|sub| {
                         div()

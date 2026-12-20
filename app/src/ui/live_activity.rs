@@ -708,6 +708,7 @@ impl Root {
             let item_key = format!("presence-app:{id}");
             self.public_application_answered(&item_key, &single_body);
             self.fetched.insert(item_key, single_body);
+            self.app_widget_record_answered(&id);
         }
         self.live_fetch_rev = self.live_fetch_rev.wrapping_add(1);
         cx.notify();

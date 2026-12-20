@@ -794,6 +794,8 @@ impl Root {
                     if self.send_ui.remove_send(id).is_some() && real_id != Some(id) {
                         self.remove_local(channel, id);
                     }
+                    // The row was still the send's, so the gateway's echo has not come.
+                    self.watch_echo(nonce, real_id, cx);
                 }
             }
             Outcome::Failed(failure) => self.send_failed(channel, id, &failure, cx),

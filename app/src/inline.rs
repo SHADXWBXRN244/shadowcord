@@ -173,6 +173,37 @@ pub const FILE_PREVIEW_SCOPE: u8 = 3;
 pub const FILE_VIEWER_SCOPE: u8 = 4;
 /// The surface of [`COMMAND_POPOUT_BLOCK_OFFSET`].
 pub const COMMAND_POPOUT_SCOPE: u8 = 5;
+/// The text of a profile: `(user id, PROFILE_BLOCK_OFFSET + surface * PROFILE_SURFACE_STRIDE + field)`, one document
+/// per person and surface, its fields in reading order.
+pub const PROFILE_BLOCK_OFFSET: u32 = 0x4800_0000;
+pub const PROFILE_SURFACE_STRIDE: u32 = 0x1000;
+/// The surface of [`PROFILE_BLOCK_OFFSET`].
+pub const PROFILE_SCOPE: u8 = 6;
+/// The profile surfaces: the full profile, the popout, the DM side panel and the bot profile.
+pub const PROFILE_MODAL: u32 = 0;
+pub const PROFILE_POPOUT: u32 = 1;
+pub const PROFILE_DM: u32 = 2;
+pub const PROFILE_BOT: u32 = 3;
+/// The selectable parts of a profile, in reading order: the custom status (in the header, before the names; its
+/// lines under an emoji are the next field), the display name, the username, the pronouns, the bio's blocks from
+/// [`PROFILE_BIO`] and the connections' account names from [`PROFILE_CONNECTION`].
+pub const PROFILE_STATUS: u32 = 0;
+pub const PROFILE_NAME: u32 = 2;
+pub const PROFILE_USERNAME: u32 = 3;
+pub const PROFILE_PRONOUNS: u32 = 4;
+pub const PROFILE_BIO: u32 = 16;
+pub const PROFILE_CONNECTION: u32 = 512;
+
+/// The block of `field` of `user`'s profile on `surface`.
+pub fn profile_block(user: u64, surface: u32, field: u32) -> (u64, u32) {
+    (user, PROFILE_BLOCK_OFFSET + surface * PROFILE_SURFACE_STRIDE + field)
+}
+
+/// The person and the surface of a profile block.
+pub fn profile_surface((user, block): (u64, u32)) -> Option<(u64, u32)> {
+    (block_scope(block) == PROFILE_SCOPE)
+        .then(|| (user, (block - PROFILE_BLOCK_OFFSET) / PROFILE_SURFACE_STRIDE))
+}
 const CARD_BLOCK_SHIFT: u32 = 14;
 const MAX_SCOPED_CARD: usize = 16_383;
 
@@ -183,7 +214,7 @@ pub fn scoped_block_offset(scope_base: u32, card_index: usize) -> u32 {
 }
 
 /// Identifies the selection surface a block key belongs to: `0` main timeline, `1` pins popout, `2` search pane,
-/// `3` a text attachment's preview card, `4` the whole-file dialog.
+/// `3` a text attachment's preview card, `4` the whole-file dialog, `5` the command popout, `6` a profile.
 pub fn block_scope(block: u32) -> u8 {
     if (PINNED_BLOCK_OFFSET..SEARCH_BLOCK_OFFSET).contains(&block) {
         1
@@ -193,29 +224,34 @@ pub fn block_scope(block: u32) -> u8 {
         FILE_PREVIEW_SCOPE
     } else if (FILE_VIEWER_BLOCK_OFFSET..COMMAND_POPOUT_BLOCK_OFFSET).contains(&block) {
         FILE_VIEWER_SCOPE
-    } else if (COMMAND_POPOUT_BLOCK_OFFSET..COMPACT_TIMESTAMP_BLOCK).contains(&block) {
+    } else if (COMMAND_POPOUT_BLOCK_OFFSET..PROFILE_BLOCK_OFFSET).contains(&block) {
         COMMAND_POPOUT_SCOPE
+    } else if (PROFILE_BLOCK_OFFSET..COMPACT_TIMESTAMP_BLOCK).contains(&block) {
+        PROFILE_SCOPE
     } else {
         0
     }
 }
 
-/// A text file's lines are one document each: a drag stays in the file it started in.
+/// A text file's lines are one document each: a drag stays in the file it started in. So does a profile's text, on
+/// the surface it started on.
 fn same_document(anchor: (u64, u32), key: (u64, u32)) -> bool {
     let scope = block_scope(anchor.1);
     block_scope(key.1) == scope
         && (!matches!(
             scope,
-            FILE_PREVIEW_SCOPE | FILE_VIEWER_SCOPE | COMMAND_POPOUT_SCOPE
+            FILE_PREVIEW_SCOPE | FILE_VIEWER_SCOPE | COMMAND_POPOUT_SCOPE | PROFILE_SCOPE
         ) || anchor.0 == key.0)
+        && profile_surface(anchor) == profile_surface(key)
 }
 
 fn document_key((message, block): (u64, u32)) -> (u8, u64, u64) {
     let scope = block_scope(block);
-    // Every text file numbers its lines from the same base, so a file's lines sort together, file by file.
+    // Every text file numbers its lines from the same base, so a file's lines sort together, file by file; a
+    // profile's fields likewise, person by person.
     if matches!(
         scope,
-        FILE_PREVIEW_SCOPE | FILE_VIEWER_SCOPE | COMMAND_POPOUT_SCOPE
+        FILE_PREVIEW_SCOPE | FILE_VIEWER_SCOPE | COMMAND_POPOUT_SCOPE | PROFILE_SCOPE
     ) {
         return (scope, message, u64::from(block));
     }
@@ -322,8 +358,29 @@ impl Selection {
     pub fn begin_frame(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
         let epoch = self.epoch;
-        self.blocks
-            .retain(|_, block| block.epoch.saturating_add(1) >= epoch);
+        // A profile's text stays while the profile is shown ([`Self::retain_profiles`]): the DM side panel is a
+        // cached view that draws again only when it changes.
+        self.blocks.retain(|key, block| {
+            block_scope(key.1) == PROFILE_SCOPE || block.epoch.saturating_add(1) >= epoch
+        });
+    }
+
+    /// Keeps the text of the profiles `shown` says are open and drops the rest. Of a shown profile only the fields of
+    /// its last draw stay (a bio cut to fewer blocks leaves none behind).
+    pub fn retain_profiles(&mut self, shown: impl Fn(u64, u32) -> bool) {
+        let mut drawn: BTreeMap<(u64, u32), u64> = BTreeMap::new();
+        for (key, block) in &self.blocks {
+            if let Some(profile) = profile_surface(*key) {
+                let last = drawn.entry(profile).or_insert(block.epoch);
+                *last = (*last).max(block.epoch);
+            }
+        }
+        self.blocks.retain(|key, block| match profile_surface(*key) {
+            Some(profile) => {
+                shown(profile.0, profile.1) && drawn.get(&profile) == Some(&block.epoch)
+            }
+            None => true,
+        });
     }
 
     fn register_block(
@@ -741,6 +798,12 @@ impl Selection {
             }
         }
         Some(lines)
+    }
+
+    /// Where a block was last drawn.
+    #[cfg(all(test, feature = "capture"))]
+    pub fn drawn_bounds(&self, key: (u64, u32)) -> Option<Bounds<Pixels>> {
+        self.blocks.get(&key).map(|block| block.bounds)
     }
 
     /// Extracts selected text directly from registered `blocks` (used for pins, search results, embeds, and forwarded blocks).
@@ -4204,6 +4267,111 @@ mod tests {
                 key: pin1_key,
                 offset: "pin two".len(),
             })
+        );
+    }
+
+    #[test]
+    fn a_profile_is_a_document_per_person_and_surface() {
+        use super::{
+            COMMAND_POPOUT_BLOCK_OFFSET, COMMAND_POPOUT_SCOPE, PROFILE_BIO, PROFILE_DM,
+            PROFILE_MODAL, PROFILE_NAME, PROFILE_POPOUT, PROFILE_SCOPE, block_scope,
+            profile_block, profile_surface, same_document,
+        };
+        assert_eq!(block_scope(COMMAND_POPOUT_BLOCK_OFFSET), COMMAND_POPOUT_SCOPE);
+        let name = profile_block(1, PROFILE_MODAL, PROFILE_NAME);
+        assert_eq!(block_scope(name.1), PROFILE_SCOPE);
+        assert_eq!(
+            block_scope(profile_block(1, PROFILE_DM, PROFILE_BIO + 40).1),
+            PROFILE_SCOPE
+        );
+        assert_eq!(profile_surface(name), Some((1, PROFILE_MODAL)));
+        assert_eq!(profile_surface((1, COMMAND_POPOUT_BLOCK_OFFSET)), None);
+        assert!(same_document(name, profile_block(1, PROFILE_MODAL, PROFILE_BIO)));
+        // Another person, the same person on another surface, and the chat are other documents.
+        assert!(!same_document(name, profile_block(2, PROFILE_MODAL, PROFILE_BIO)));
+        assert!(!same_document(name, profile_block(1, PROFILE_POPOUT, PROFILE_BIO)));
+        assert!(!same_document(name, (1, 0)));
+    }
+
+    #[test]
+    fn a_shown_profile_keeps_its_text_until_it_closes() {
+        use super::{PROFILE_BIO, PROFILE_DM, PROFILE_MODAL, PROFILE_NAME, profile_block};
+        use gpui::{Bounds, point, size};
+        use std::rc::Rc;
+
+        let mut sel = Selection::default();
+        let at = Bounds::new(point(px(0.), px(0.)), size(px(100.), px(18.)));
+        let text = || Rc::new("text".to_owned());
+        let dm_name = profile_block(7, PROFILE_DM, PROFILE_NAME);
+        let dm_bio = profile_block(7, PROFILE_DM, PROFILE_BIO);
+        let dm_second = profile_block(7, PROFILE_DM, PROFILE_BIO + 1);
+        let modal_name = profile_block(7, PROFILE_MODAL, PROFILE_NAME);
+        sel.begin_frame();
+        for key in [dm_name, dm_bio, dm_second, modal_name, (7, 0)] {
+            sel.register_block(key, at, px(18.), None, text());
+        }
+        // The DM panel is a cached view: frames go by without it drawing, and its text stays while it is shown.
+        for _ in 0..5 {
+            sel.begin_frame();
+            sel.retain_profiles(|_, _| true);
+        }
+        assert!(sel.blocks.contains_key(&dm_name) && sel.blocks.contains_key(&dm_second));
+        assert!(!sel.blocks.contains_key(&(7, 0)));
+        // It draws again with one bio block: the second one goes.
+        sel.register_block(dm_name, at, px(18.), None, text());
+        sel.register_block(dm_bio, at, px(18.), None, text());
+        sel.begin_frame();
+        sel.retain_profiles(|_, _| true);
+        assert!(sel.blocks.contains_key(&dm_bio));
+        assert!(!sel.blocks.contains_key(&dm_second));
+        // The full profile closes; the DM panel stays.
+        sel.retain_profiles(|_, surface| surface != PROFILE_MODAL);
+        assert!(!sel.blocks.contains_key(&modal_name));
+        assert!(sel.blocks.contains_key(&dm_name));
+    }
+
+    #[test]
+    fn a_profile_selection_copies_its_fields_in_reading_order() {
+        use super::{
+            PROFILE_BIO, PROFILE_MODAL, PROFILE_NAME, PROFILE_POPOUT, PROFILE_USERNAME,
+            profile_block,
+        };
+        use gpui::{Bounds, point, size};
+        use std::rc::Rc;
+
+        let mut sel = Selection::default();
+        sel.begin_frame();
+        let at = |y: f32| Bounds::new(point(px(20.), px(y)), size(px(200.), px(18.)));
+        let name = profile_block(7, PROFILE_MODAL, PROFILE_NAME);
+        let username = profile_block(7, PROFILE_MODAL, PROFILE_USERNAME);
+        let first = profile_block(7, PROFILE_MODAL, PROFILE_BIO);
+        let second = profile_block(7, PROFILE_MODAL, PROFILE_BIO + 1);
+        // The same person's popout under the modal, and the chat behind both.
+        let popout = profile_block(7, PROFILE_POPOUT, PROFILE_BIO);
+        for (key, y, text) in [
+            (name, 0., "Name"),
+            (username, 24., "username"),
+            (first, 60., "line one"),
+            (second, 78., "line two"),
+            (popout, 70., "popout bio"),
+            ((7, 0), 300., "a message"),
+        ] {
+            sel.register_block(key, at(y), px(18.), None, Rc::new(text.to_owned()));
+        }
+        sel.begin(Position { key: name, offset: 0 });
+        // A drag down past everything ends at the modal's last block.
+        assert!(sel.drag_to_point(point(px(100.), px(400.))));
+        assert_eq!(
+            sel.head,
+            Some(Position {
+                key: second,
+                offset: "line two".len(),
+            })
+        );
+        sel.end();
+        assert_eq!(
+            sel.selected_blocks_text(),
+            "Name\nusername\nline one\nline two"
         );
     }
 
