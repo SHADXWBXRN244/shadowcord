@@ -106,6 +106,14 @@ pub enum ConditionalGet {
 
 const MAX_RATE_LIMIT_RETRIES: u32 = 5;
 
+tokio::task_local! {
+    /// Told the wait each time a request made in the task is answered 429 and waits it out before it asks again, as
+    /// the official client waits a rate limit out (module 138399): a screen that waits for the answer keeps waiting.
+    pub static RATE_LIMIT_WAITS: Box<dyn Fn(Duration) + Send + Sync>;
+    /// Set when a request made in the task is answered 429.
+    static RATE_LIMITED: Arc<AtomicBool>;
+}
+
 /// Every network test runs under this bound, so a mock server that stops answering fails the test instead of
 /// holding the test binary forever.
 #[cfg(test)]
@@ -1120,7 +1128,8 @@ impl Client {
         } else {
             hedge_after
         };
-        let first = make(first_http);
+        let rate_limited = Arc::new(AtomicBool::new(false));
+        let first = RATE_LIMITED.scope(rate_limited.clone(), make(first_http));
         tokio::pin!(first);
         let first_err = tokio::select! {
             result = &mut first => match result {
@@ -1145,9 +1154,15 @@ impl Client {
             }
         };
         let want_compact = should_hedge_compact_https(is_https, primary_compact);
-        let Ok((fresh_http, hedge_compact)) =
+        // A first request waiting out a 429 was answered on a connection that works, and a second request would be
+        // limited too: the first one waits on alone.
+        let hedge = if first_err.is_none() && rate_limited.load(Ordering::Relaxed) {
+            None
+        } else {
             self.slot_hedge(slot, profile, generation, want_compact)
-        else {
+                .ok()
+        };
+        let Some((fresh_http, hedge_compact)) = hedge else {
             return match first_err {
                 Some(error) => {
                     self.reset_slot_if_gen(slot, profile, generation);
@@ -2070,6 +2085,8 @@ impl Client {
                     // No attempt follows; the caller gets the wait instead.
                     break;
                 }
+                let _ = RATE_LIMIT_WAITS.try_with(|told| told(wait));
+                let _ = RATE_LIMITED.try_with(|limited| limited.store(true, Ordering::Relaxed));
                 tokio::time::sleep(wait).await;
                 continue;
             }
@@ -3412,6 +3429,65 @@ mod tests {
         server.abort();
     }
 
+    #[tokio::test]
+    async fn a_page_waiting_out_a_rate_limit_is_not_asked_for_again_meanwhile() {
+        crate::test_bound(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counted = requests.clone();
+            let started = std::time::Instant::now();
+            let server = tokio::spawn(async move {
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    let counted = counted.clone();
+                    tokio::spawn(async move {
+                        let mut buffer = [0_u8; 4096];
+                        loop {
+                            let mut seen = Vec::new();
+                            while !seen.windows(4).any(|window| window == b"\r\n\r\n") {
+                                match stream.read(&mut buffer).await {
+                                    Ok(0) | Err(_) => return,
+                                    Ok(read) => seen.extend_from_slice(&buffer[..read]),
+                                }
+                            }
+                            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            // Every request in the first 600 ms is limited for a second.
+                            let limited = started.elapsed() < Duration::from_millis(600);
+                            let (status, body) = if limited {
+                                (
+                                    "429 Too Many Requests",
+                                    r#"{"message":"You are being rate limited.","retry_after":1.0,"global":false}"#,
+                                )
+                            } else {
+                                ("200 OK", "[]")
+                            };
+                            let answer = format!(
+                                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                                body.len()
+                            );
+                            if stream.write_all(answer.as_bytes()).await.is_err() {
+                                return;
+                            }
+                        }
+                    });
+                }
+            });
+            let client = Client::new(Token::new("fixture"), Identity::new())
+                .unwrap()
+                .with_api_base(format!("http://{address}"));
+            let page = client
+                .get_hedged("/channels/1/messages?limit=50", Duration::from_millis(100))
+                .await
+                .unwrap();
+            assert!(page.is_array());
+            // The limited request and the one after its wait: no second request went out while it waited.
+            assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 2);
+            server.abort();
+        })
+        .await;
+    }
+
     #[test]
     fn purchases_and_plan_changes_are_money_requests() {
         assert!(spends_money(&Method::POST, "/store/skus/1/purchase"));
@@ -3528,12 +3604,25 @@ mod tests {
             let client = Client::new(Token::new("fixture"), Identity::new())
                 .unwrap()
                 .with_api_base(format!("http://{address}"));
-            let error = client.get("/streams/call:1:2/preview").await.unwrap_err();
+            let waits = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let told = waits.clone();
+            let error = RATE_LIMIT_WAITS
+                .scope(
+                    Box::new(move |wait| told.lock().unwrap().push(wait)),
+                    client.get("/streams/call:1:2/preview"),
+                )
+                .await
+                .unwrap_err();
             let Error::RateLimited { retry_after, .. } = error else {
                 panic!("{error:?}");
             };
             assert_eq!(retry_after, Some(0.01));
             assert_eq!(server.await.unwrap(), MAX_RATE_LIMIT_RETRIES + 1);
+            // Every wait between the attempts was told; the last answer is the caller's.
+            assert_eq!(
+                *waits.lock().unwrap(),
+                [Duration::from_secs_f64(0.01); MAX_RATE_LIMIT_RETRIES as usize]
+            );
         })
         .await
     }

@@ -4629,6 +4629,16 @@ impl Root {
                 self.window_loaded(spec, page, cx);
             }
             Update::MessagesFailed { channel } => {
+                // A window that is loaded and loads nothing more keeps its page: what fails then is the refresh asked
+                // behind a held page already drawn, or a request a newer one replaced.
+                if self
+                    .stores
+                    .windows
+                    .get(&channel)
+                    .is_some_and(|window| window.ready && !window.loading_more)
+                {
+                    return;
+                }
                 self.stores.messages_failed(channel);
                 self.send_pump();
                 // The open channel's first page failed: the first content is as in as it will get, so the
@@ -4640,6 +4650,9 @@ impl Root {
                     self.schedule_messages_retry(channel, cx);
                 }
                 cx.notify();
+            }
+            Update::MessagesRateLimited { channel, wait } => {
+                self.first_page_rate_limited(channel, wait, cx);
             }
             Update::Voice(generation, event) => self.on_voice_event(generation, event, cx),
             Update::Stream {
@@ -6168,7 +6181,7 @@ impl Root {
                             if first_ready {
                                 self.reopen_at_first_ready(chan);
                             }
-                            let _ = self.requests.send(Request::LoadMessages { channel: chan });
+                            self.reload_newest_page(chan);
                         }
                         self.rebuild_rows();
                         self.restore_scroll_anchor(anchor);
@@ -6188,7 +6201,7 @@ impl Root {
                         if first_ready {
                             self.reopen_at_first_ready(dm_id);
                         }
-                        let _ = self.requests.send(Request::LoadMessages { channel: dm_id });
+                        self.reload_newest_page(dm_id);
                         self.stores.calls.connect_channel(dm_id, true, false);
                         self.calls_after_dispatch_effects();
                         self.rebuild_rows();
@@ -8514,10 +8527,12 @@ impl Root {
     }
 
     fn begin_messages_retry(&mut self, channel: Id, cx: &mut Context<Self>) {
+        self.forget_failed_jump(channel);
         let window = self.stores.windows.entry(channel).or_default();
         window.error = false;
         window.loading_more = true;
-        let _ = self.requests.send(Request::LoadMessages { channel });
+        self.load_newest_page(channel);
+        self.watch_first_pages(cx);
         regions::wake_kinds(cx, &[regions::Kind::Messages]);
         cx.notify();
     }
@@ -8968,10 +8983,12 @@ impl Root {
             .map(|user| user.id.to_string())
     }
 
-    /// Harness only: the open channel's message request fails (`LOAD_MESSAGES_FAILURE`).
+    /// Harness only: the open channel's message request fails (`LOAD_MESSAGES_FAILURE`). A loaded window is first
+    /// given a request on its way, as only one it waits for can fail it.
     #[cfg(feature = "capture")]
     pub(crate) fn script_messages_failed(&mut self, cx: &mut Context<Self>) {
         if let Some(channel) = self.channel {
+            self.stores.windows.entry(channel).or_default().loading_more = true;
             self.update(crate::net::Update::MessagesFailed { channel }, cx);
         }
     }
@@ -20545,6 +20562,7 @@ impl Render for Root {
         self.home_link_frame();
         self.customize_frame(cx);
         self.drafts_frame(cx);
+        self.watch_first_pages(cx);
         if std::mem::take(&mut self.chat_extra.back_to_login) {
             self.back_to_login(cx);
         }

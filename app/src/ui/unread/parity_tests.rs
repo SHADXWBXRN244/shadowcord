@@ -198,6 +198,7 @@ fn a_failed_page_with_messages_loaded_shows_the_error_bar_and_its_retry() {
         open_dm(&root, cx);
         // A page of older messages failed in a window that holds the newest one.
         root.update(cx, |root, cx| {
+            root.stores.windows.get_mut(&DM).unwrap().loading_more = true;
             root.update(Update::MessagesFailed { channel: DM }, cx);
             assert!(root.messages_error_bar(cx).is_some());
             drain(&mut queue);

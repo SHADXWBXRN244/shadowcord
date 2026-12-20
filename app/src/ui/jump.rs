@@ -282,6 +282,25 @@ pub(super) struct JumpUi {
     /// Where the view of the channel was when its last page failed: scrolling away from there asks again
     /// (module 730276's scroll loading has no error test).
     failed_at: Option<(Id, ListOffset)>,
+    /// The latest ask for each channel's first page that is still watched ([`FIRST_PAGE_WAIT`]).
+    first_page_asks: std::collections::HashMap<Id, FirstPageAsk>,
+    /// Numbers the asks, so a watch ends with the ask it was set for.
+    first_page_seq: u64,
+    /// When the 429 wait told for a channel that no ask watches yet ends (a hover's request): an ask that then waits
+    /// for that request is watched from there.
+    rate_limited_until: std::collections::HashMap<Id, std::time::Instant>,
+}
+
+/// How long a channel's first page is waited for: a load still without an answer then fails as a failed request does
+/// (the error state with Try again, and the retries of the open channel), and a reopen asks again. Not in the official
+/// client.
+pub(super) const FIRST_PAGE_WAIT: std::time::Duration = crate::net::warm_pages::WAITED_FOR;
+
+struct FirstPageAsk {
+    seq: u64,
+    /// When the request asked, or asks again after the 429 it waits out.
+    at: std::time::Instant,
+    watched: bool,
 }
 
 struct Pending {
@@ -456,12 +475,127 @@ impl Root {
                 return;
             }
             super::plugin_hooks::message_fetch_timer::begin_fetch(channel);
-            let _ = self.requests.send(Request::LoadMessages { channel });
+            self.load_newest_page(channel);
         } else if self.channel == Some(channel)
             && (same_channel || !self.open_on_new_line(channel))
         {
             // What the arriving page would have done: the newest messages are on screen, so they are read.
             self.read_current_channel();
+        }
+    }
+
+    /// `Request::LoadMessages`: `channel`'s newest page, watched while the channel has none yet.
+    pub(super) fn load_newest_page(&mut self, channel: Id) {
+        let _ = self.requests.send(Request::LoadMessages { channel });
+        self.note_first_page_ask(channel);
+    }
+
+    /// After READY, the channel left open asks for its newest page again, unless that page would be set aside
+    /// ([`should_ignore_initial_load`]): asking for it would cancel the page of a jump still on its way.
+    pub(super) fn reload_newest_page(&mut self, channel: Id) {
+        if !should_ignore_initial_load(
+            &self.stores.window(channel),
+            self.message_jump_pending_for(channel),
+        ) {
+            self.load_newest_page(channel);
+        }
+    }
+
+    /// A request for `channel`'s first page went out: from the next frame on it is watched
+    /// ([`Self::watch_first_pages`]), and an earlier watch of the channel ends without effect.
+    fn note_first_page_ask(&mut self, channel: Id) {
+        // A scripted capture scene holds what it draws, as it holds off the retries; tests move the clock themselves.
+        if (crate::storage::is_capture_run() && !cfg!(test)) || !self.first_page_pending(channel) {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let waits_until = self.jump.rate_limited_until.remove(&channel);
+        self.jump.first_page_seq += 1;
+        let ask = FirstPageAsk {
+            seq: self.jump.first_page_seq,
+            at: waits_until.map_or(now, |until| until.max(now)),
+            watched: false,
+        };
+        self.jump.first_page_asks.insert(channel, ask);
+    }
+
+    /// Each frame: the first pages asked for since get their watch. One still not in [`FIRST_PAGE_WAIT`] after its ask
+    /// fails the load ([`Self::first_page_overdue`]).
+    pub(super) fn watch_first_pages(&mut self, cx: &mut Context<Self>) {
+        for (&channel, ask) in &mut self.jump.first_page_asks {
+            if ask.watched {
+                continue;
+            }
+            ask.watched = true;
+            let seq = ask.seq;
+            let wait =
+                (ask.at + FIRST_PAGE_WAIT).saturating_duration_since(std::time::Instant::now());
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |this, cx| this.first_page_overdue(channel, seq, cx));
+            })
+            .detach();
+        }
+    }
+
+    /// The request for `channel`'s first page was answered 429 and waits `wait` before it asks again, as the official
+    /// client waits a rate limit out (module 138399): the skeleton stays, and the watch starts over when it asks. A
+    /// wait told before the channel is asked for (a hover's request, which the open then waits for) is kept for its ask.
+    pub(super) fn first_page_rate_limited(
+        &mut self,
+        channel: Id,
+        wait: std::time::Duration,
+        cx: &mut Context<Self>,
+    ) {
+        let now = std::time::Instant::now();
+        let Some(ask) = self.jump.first_page_asks.get_mut(&channel) else {
+            self.jump.rate_limited_until.retain(|_, until| *until > now);
+            self.jump.rate_limited_until.insert(channel, now + wait);
+            return;
+        };
+        self.jump.first_page_seq += 1;
+        *ask = FirstPageAsk {
+            seq: self.jump.first_page_seq,
+            at: now + wait,
+            watched: false,
+        };
+        self.watch_first_pages(cx);
+    }
+
+    /// The watch of ask `seq` ran out. When no later ask replaced it and `channel` still has no page (none came, or the
+    /// one that came was set aside), the load fails as a failed request does: the error state with Try again replaces
+    /// the skeleton, the open channel's retries start, and a later open asks again.
+    fn first_page_overdue(&mut self, channel: Id, seq: u64, cx: &mut Context<Self>) {
+        if self
+            .jump
+            .first_page_asks
+            .get(&channel)
+            .is_none_or(|ask| ask.seq != seq)
+        {
+            return;
+        }
+        self.jump.first_page_asks.remove(&channel);
+        if self.first_page_pending(channel) {
+            tracing::warn!("a channel's first page did not come in time");
+            self.update(crate::net::Update::MessagesFailed { channel }, cx);
+        }
+    }
+
+    /// A first load that was a jump failed, and the channel is asked for its newest page instead (the retries, Try
+    /// again): the jump goes, as a channel select drops it, or [`should_ignore_initial_load`] sets that page aside as
+    /// one that raced the jump and the skeleton stays.
+    pub(super) fn forget_failed_jump(&mut self, channel: Id) {
+        if let Some(window) = self.stores.windows.get_mut(&channel) {
+            window.jump_target_id = None;
+            window.jumped = false;
+        }
+        if self
+            .jump
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.channel == channel)
+        {
+            self.jump.pending = None;
         }
     }
 
@@ -752,7 +886,15 @@ impl Root {
     fn fetch(&mut self, spec: FetchSpec) {
         let channel = spec.channel;
         if self.stores.fetch_messages(&spec) {
+            // `loadStart` keeps the failure of the last page: a page asked for while the channel holds none is a first
+            // load again, with its skeleton, its watch and Try again when it fails.
+            if self.has_no_page(channel)
+                && let Some(window) = self.stores.windows.get_mut(&channel)
+            {
+                window.error = false;
+            }
             let _ = self.requests.send(Request::FetchMessages { spec });
+            self.note_first_page_ask(channel);
         } else {
             self.after_window_change(channel, None);
         }
@@ -1675,6 +1817,10 @@ fn visible_row_message_ids(rows: &[Row], messages: &[dc_state::Message]) -> Vec<
         })
         .collect()
 }
+
+#[cfg(all(test, feature = "capture"))]
+#[path = "jump/first_page_tests.rs"]
+pub(super) mod first_page_tests;
 
 #[cfg(test)]
 mod tests {
