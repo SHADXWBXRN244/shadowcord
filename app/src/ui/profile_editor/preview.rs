@@ -208,14 +208,17 @@ impl Root {
         let default = palette.token("--text-default");
         let placeholder = palette.token("--input-placeholder-text-default");
         let (name, pronouns, bio) = (open.name.clone(), open.pronouns.clone(), open.bio.clone());
+        // The empty name field's placeholder is its preview name (the global name or the username), upright at
+        // `opacity: .7` (`placeholderDisplayName_ogDlWQ`).
+        let name_preview = Rgba {
+            a: strong.a * 0.7,
+            ..strong
+        };
         name.update(cx, |editor, _| {
-            editor.set_style(super::profile_field_style(
-                24.,
-                32.,
-                600.,
-                strong.into(),
-                placeholder.into(),
-            ));
+            editor.set_style(crate::editor::EditorStyle {
+                placeholder_italic: false,
+                ..super::profile_field_style(24., 32., 600., strong.into(), name_preview.into())
+            });
         });
         pronouns.update(cx, |editor, _| {
             editor.set_style(super::profile_field_style(
@@ -706,44 +709,137 @@ impl Root {
         // Its focus handle must be present even before the input is drawn.
         use gpui::Focusable as _;
         let name_focus = name.read(cx).focus_handle(cx);
-        let name_row = if user.display_name_styles.is_some() && !name_focus.is_focused(window) {
-            let text = name.read(cx).text().trim();
-            let preview = if text.is_empty() {
-                if open_guild.is_some() {
-                    user.display_name()
-                } else {
-                    &user.username
-                }
+        let name_focused = name_focus.is_focused(window);
+        // `canChangeDisplayName` (module 957383 `uR`): a disabled field shows the name and takes no edits; once the
+        // server's permissions are known it also carries the lock (`displayNameTrailing`) and the helper line (`S`).
+        let name_access = self.profile_editor_name_allowed(open_guild);
+        let name_disabled = name_access != Some(true);
+        let name_locked = name_access == Some(false);
+        let name_text = name.read(cx).text().trim().to_owned();
+        let name_previewed = name_disabled
+            || !name_focused && (user.display_name_styles.is_some() || name_text.is_empty());
+        let name_row = if name_previewed {
+            // `previewValue`: what the field holds, else the global name for a server nickname and the username for
+            // the main name.
+            let preview = if !name_text.is_empty() {
+                name_text
+            } else if open_guild.is_some() {
+                user.display_name().to_owned()
             } else {
-                text
+                user.username.clone()
             };
             div()
                 .id("profile-editor-styled-name")
                 .h(px(32.))
-                .track_focus(&name_focus)
-                .cursor_text()
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    crate::editor::Editor::focus_on_padding(&name, cx),
-                )
+                .flex()
+                .items_center()
+                .when(!name_disabled, |this| {
+                    this.track_focus(&name_focus).cursor_text().on_mouse_down(
+                        gpui::MouseButton::Left,
+                        crate::editor::Editor::focus_on_padding(&name, cx),
+                    )
+                })
                 .text_size(px(24.))
                 .line_height(px(32.))
                 .font_weight(FontWeight(600.))
                 .text_color(palette.token("--text-strong"))
                 .child(name_styles::name(
                     "profile-editor-name",
-                    preview.to_owned(),
+                    preview,
                     user.display_name_styles.as_deref(),
                     name_styles::Display::Animated,
                 ))
+                // `permissionLockIcon_ogDlWQ`: a 20px LockIcon in `--icon-subtle`, 4px after the name and 2px up.
+                .when(name_locked, |this| {
+                    this.child(
+                        div()
+                            .debug_selector(|| "profile-editor-name-lock".into())
+                            .ml(px(4.))
+                            .mt(px(-2.))
+                            .flex()
+                            .items_center()
+                            .child(tinted_icon(
+                                "access_lock",
+                                20.,
+                                palette.token("--icon-subtle"),
+                            )),
+                    )
+                })
         } else {
+            // The field is as wide as what it holds (`hugContents_CJLDJI`), with room for the caret.
+            let width = name.read(cx).hugged_width(window).ceil() + px(2.);
             div()
                 .id("profile-editor-name-field")
+                .w(width)
+                .max_w_full()
                 .min_w(px(0.))
                 .h(px(32.))
                 .overflow_hidden()
                 .child(name)
         };
+        // The field's box (`container_CJLDJI` in `container_IEutSJ`) reaches 7px past the text on either side and 1px
+        // above and below, with `--radius-sm`. Hovered it fills with `--input-background-default` inside a 1px
+        // `--border-strong` outline; focused, the outline is 2px `--input-border-active`. A disabled field and its
+        // helper line are at half opacity, with no box (`[data-disabled=true]`).
+        let field_fill = palette.token("--input-background-default");
+        let field_outline = if name_focused {
+            palette.token("--input-border-active")
+        } else {
+            palette.token("--border-strong")
+        };
+        let name_field = div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .mx(px(-7.))
+            .when(name_disabled, |this| this.opacity(0.5))
+            .child(
+                div()
+                    .id("profile-editor-name-box")
+                    .debug_selector(|| "profile-editor-name-box".into())
+                    .group("profile-editor-name-box")
+                    .relative()
+                    .max_w_full()
+                    .px(px(7.))
+                    .my(px(-1.))
+                    .py(px(1.))
+                    .rounded(px(8.))
+                    .when(name_disabled, |this| this.cursor_not_allowed())
+                    .when(!name_disabled, |this| {
+                        let outline = div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(8.))
+                            .border_color(gpui::transparent_black());
+                        this.child(if name_focused {
+                            outline
+                                .bg(field_fill)
+                                .border_2()
+                                .border_color(field_outline)
+                        } else {
+                            outline
+                                .border_1()
+                                .group_hover("profile-editor-name-box", |style| {
+                                    style.bg(field_fill).border_color(field_outline)
+                                })
+                        })
+                    })
+                    .child(name_row),
+            )
+            // "You don't have permission to change your nickname in this server." under the field, in
+            // body-xs/normal `--text-subtle`.
+            .when(name_locked, |this| {
+                this.child(
+                    tinted_text(
+                        dc_intl::t("gzjxQi"),
+                        12.,
+                        16.,
+                        400.,
+                        palette.token("--text-subtle"),
+                    )
+                    .debug_selector(|| "profile-editor-name-helper".into()),
+                )
+            });
         // `usernameAndPronounsRow_C2XpHA.hasPronouns_C2XpHA` (6px apart, wrapping 4px apart): the handle, `dotSpacer`
         // (4px, 1px aside), the pronouns field (`uf` of 927071: displays inherited/pending/saved preview when blurred,
         // and edits only this profile's own pronouns when focused), the server tag select (`uP`) and the badges (`eW.A`).
@@ -1214,7 +1310,7 @@ impl Root {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .child(name_row)
+                    .child(name_field)
                     .child(handle_row),
             )
             .child(div().mt(px(if nitro { 2. } else { 4. })).child(buttons))
@@ -1857,9 +1953,10 @@ impl Root {
         let nick = guild
             .and_then(|id| self.stores.members.get(id, me.id))
             .and_then(|member| member.nick.clone());
-        let shown_name = match (guild, nick) {
-            (Some(_), Some(nick)) => nick,
-            _ => me.display_name().to_owned(),
+        // A server nickname field holds the member's own nick, or nothing.
+        let shown_name = match guild {
+            Some(_) => nick.unwrap_or_default(),
+            None => me.display_name().to_owned(),
         };
         if let Some(open) = self.profile_editor.as_mut() {
             open.pending = super::save::Pending::new(open.guild);
@@ -2777,6 +2874,125 @@ mod tests {
                 assert_eq!(open.pending.theme_colors, None);
                 assert!(!open.has_changes());
             });
+        });
+    }
+
+    /// The name field of a server profile (module 957383 `uR`) holds only the server nickname: it starts empty with the
+    /// global name as its preview, and whatever is typed, even the global name, becomes the nickname. Without Change
+    /// Nickname or Manage Nicknames it takes no edits and carries the lock and the helper line.
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_server_nickname_starts_empty_and_needs_the_nickname_permission() {
+        with_editor_window(|root, mut vcx| {
+            root.update(&mut vcx, |root, cx| {
+                let nickname = dc_state::permissions::CHANGE_NICKNAME.to_string();
+                for (id, everyone) in [("700", nickname.as_str()), ("800", "1024")] {
+                    root.stores.dispatch(
+                        "GUILD_CREATE",
+                        &serde_json::json!({
+                            "id": id, "name": "Server", "owner_id": "1", "channels": [],
+                            "roles": [{"id": id, "name": "@everyone", "position": 0, "permissions": everyone}],
+                            "members": [{"user": {"id": "42", "username": "tester"}, "roles": []}]
+                        }),
+                    );
+                }
+                root.profile_editor_select_guild(Some(700), cx);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let name = |root: &gpui::Entity<crate::ui::Root>, vcx: &mut gpui::VisualTestContext| {
+                root.read_with(vcx, |root, cx| {
+                    let open = root.profile_editor.as_ref().unwrap();
+                    (
+                        open.name.read(cx).text().to_owned(),
+                        open.pending.nickname.clone(),
+                    )
+                })
+            };
+            assert_eq!(name(&root, &mut vcx), (String::new(), None));
+            assert!(vcx.debug_bounds("profile-editor-name-lock").is_none());
+            assert!(vcx.debug_bounds("profile-editor-name-helper").is_none());
+
+            let field = vcx
+                .debug_bounds("profile-editor-name-box")
+                .expect("the name field");
+            vcx.simulate_click(field.center(), gpui::Modifiers::default());
+            vcx.run_until_parked();
+            vcx.simulate_input("Tester");
+            vcx.run_until_parked();
+            assert_eq!(
+                name(&root, &mut vcx),
+                ("Tester".to_owned(), Some(Some("Tester".to_owned())))
+            );
+            vcx.update(|window, cx| window.blur(cx));
+
+            root.update(&mut vcx, |root, cx| {
+                root.profile_editor_select_guild(Some(800), cx);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            assert!(vcx.debug_bounds("profile-editor-name-lock").is_some());
+            assert!(vcx.debug_bounds("profile-editor-name-helper").is_some());
+            let field = vcx
+                .debug_bounds("profile-editor-name-box")
+                .expect("the name field");
+            vcx.simulate_click(field.center(), gpui::Modifiers::default());
+            vcx.run_until_parked();
+            vcx.simulate_input("Nope");
+            vcx.run_until_parked();
+            assert_eq!(name(&root, &mut vcx), (String::new(), None));
+            let focused = vcx.update(|window, cx| {
+                use gpui::Focusable as _;
+                let root = root.read(cx);
+                let open = root.profile_editor.as_ref().unwrap();
+                open.name.read(cx).focus_handle(cx).is_focused(window)
+            });
+            assert!(!focused, "a disabled name field does not take focus");
+        });
+    }
+
+    /// A server whose members were never loaded opens the field empty; the profile reply's member brings the
+    /// nickname into it, so an edit starts from it instead of clearing it.
+    #[cfg(feature = "capture")]
+    #[test]
+    fn the_profile_reply_fills_a_server_nickname_the_editor_did_not_know() {
+        with_editor_window(|root, mut vcx| {
+            root.update(&mut vcx, |root, cx| {
+                let nickname = dc_state::permissions::CHANGE_NICKNAME.to_string();
+                root.stores.dispatch(
+                    "GUILD_CREATE",
+                    &serde_json::json!({
+                        "id": "700", "name": "Server", "owner_id": "1", "channels": [], "members": [],
+                        "roles": [{"id": "700", "name": "@everyone", "position": 0, "permissions": nickname}],
+                    }),
+                );
+                root.profile_editor_select_guild(Some(700), cx);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let name = |root: &gpui::Entity<crate::ui::Root>, vcx: &mut gpui::VisualTestContext| {
+                root.read_with(vcx, |root, cx| {
+                    let open = root.profile_editor.as_ref().unwrap();
+                    (
+                        open.name.read(cx).text().to_owned(),
+                        open.pending.nickname.clone(),
+                    )
+                })
+            };
+            assert_eq!(name(&root, &mut vcx), (String::new(), None));
+            root.update(&mut vcx, |root, cx| {
+                let user = serde_json::json!({"id": "42", "username": "tester"});
+                root.profile_editor_apply_profile(
+                    &serde_json::json!({
+                        "user": user,
+                        "guild_member": {"user": user, "nick": "Nick", "roles": []},
+                    }),
+                    false,
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            assert_eq!(name(&root, &mut vcx), ("Nick".to_owned(), None));
         });
     }
 }

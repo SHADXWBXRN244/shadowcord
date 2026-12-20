@@ -2646,6 +2646,7 @@ impl Root {
             editor.set_spellcheck(true);
             editor.set_markdown_preview(true);
             editor.set_ellipsis_placeholder(true);
+            editor.set_undoable_send(true);
             editor
         });
         cx.subscribe(&composer, |this, composer, event, cx| match event {

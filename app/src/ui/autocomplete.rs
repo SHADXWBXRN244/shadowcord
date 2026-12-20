@@ -1181,8 +1181,7 @@ impl Root {
                 .count()
                 .max(1);
             let content = format!("{}:{name}:", "+".repeat(pluses));
-            self.composer
-                .update(cx, |composer, _| composer.set_text(""));
+            self.composer.update(cx, |composer, _| composer.clear_sent());
             self.last_typing_sent = None;
             self.send_typed(content, cx);
             let focus = self.composer.read(cx).focus_handle(cx);

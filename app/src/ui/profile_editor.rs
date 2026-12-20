@@ -27,7 +27,7 @@ use super::{Root, SANS, color, kerning};
 use crate::editor::{Editor, EditorEvent};
 use crate::net::Request;
 use crate::parity::Parity;
-use dc_state::{Id, User};
+use dc_state::{Id, User, permissions};
 use gpui::{
     AnyElement, Context, Entity, FontWeight, IntoElement, SharedString, Subscription, Window,
     anchored, deferred, div, hsla, img, prelude::*, px,
@@ -745,7 +745,9 @@ impl Root {
                 editor
             })
         };
-        let name = field(24., 32., 600., dc_intl::tr("Display name"), cx);
+        // The main profile's emptied name shows the username in its place (`fallbackDisplayName` of module 957383
+        // `uR`), as the main entry of the profile select also sets it.
+        let name = field(24., 32., 600., &me.username, cx);
         let pronouns = field(14., 18., 400., dc_intl::tr("Add pronouns"), cx);
         let bio = field(
             14.,
@@ -921,7 +923,27 @@ impl Root {
         true
     }
 
+    /// `canChangeDisplayName` of the name field (module 957383 `uR`): the main profile's name always, a server
+    /// nickname with Change Nickname or Manage Nicknames there. `None` until the server is known
+    /// (`permissionsLoaded: false`).
+    pub(super) fn profile_editor_name_allowed(&self, guild: Option<Id>) -> Option<bool> {
+        let Some(guild) = guild else {
+            return Some(true);
+        };
+        self.stores.guild(guild)?;
+        Some(self.my_permission_any(
+            guild,
+            None,
+            permissions::CHANGE_NICKNAME | permissions::MANAGE_NICKNAMES,
+        ))
+    }
+
     fn profile_editor_set_name(&mut self, text: &str) {
+        let guild = self.profile_editor.as_ref().and_then(|open| open.guild);
+        // A disabled name field takes no edits (`disabled: !canChangeDisplayName`).
+        if self.profile_editor_name_allowed(guild) != Some(true) {
+            return;
+        }
         let Some(open) = self.profile_editor.as_mut() else {
             return;
         };
@@ -936,8 +958,10 @@ impl Root {
                 .and_then(|m| m.nick.as_deref()),
             None => me.global_name.as_deref(),
         };
+        // A server nickname starts empty, so a typed name is a nickname even when it is the global name
+        // (`setPendingChanges` of module 84540 compares it with the member's own nick only).
         let fallback = if open.guild.is_some() {
-            me.display_name()
+            ""
         } else {
             &me.username
         };
@@ -1029,10 +1053,29 @@ impl Root {
         if let Some(uri) = &preset.banner_uri {
             self.better_image_editor_note_pending("BANNER", &guild_key, Some(uri));
         }
-        name_ed.update(cx, |editor, _| editor.set_text(&preset.global_name));
+        let guild = self.profile_editor.as_ref().and_then(|open| open.guild);
+        if self.profile_editor_name_allowed(guild) == Some(true) {
+            // A preset saved on a server with no nickname holds the global name the field used to show: it stays
+            // no nickname rather than pinning that name.
+            let name = match (guild, self.stores.current_user.as_ref()) {
+                (Some(guild), Some(me))
+                    if self
+                        .stores
+                        .members
+                        .get(guild, me.id)
+                        .and_then(|member| member.nick.as_deref())
+                        .is_none()
+                        && preset.global_name == me.display_name() =>
+                {
+                    String::new()
+                }
+                _ => preset.global_name.clone(),
+            };
+            name_ed.update(cx, |editor, _| editor.set_text(&name));
+            self.profile_editor_set_name(&name);
+        }
         bio_ed.update(cx, |editor, _| editor.set_text(&preset.bio));
         pro_ed.update(cx, |editor, _| editor.set_text(&preset.pronouns));
-        self.profile_editor_set_name(&preset.global_name);
         cx.notify();
     }
 
@@ -1199,11 +1242,25 @@ impl Root {
                 }
             }
         }
+        // The member the reply brought holds the server nickname the field could not know when it opened (READY's
+        // own members never reach the member store).
+        let reply_nick = guild
+            .filter(|_| body["guild_member"].is_object())
+            .zip(self.stores.current_user.as_ref().map(|me| me.id))
+            .and_then(|(guild_id, me)| self.stores.members.get(guild_id, me))
+            .map(|member| member.nick.clone().unwrap_or_default());
         let now = super::profile_effects::wall_now_ms();
         let mut parsed = parse_saved_from_profile(body, main_cached.as_ref(), guild, now);
         let Some(open) = self.profile_editor.as_mut() else {
             return;
         };
+        if let Some(nick) = reply_nick
+            && open.pending.nickname.is_none()
+            && !open.name_edit.editing()
+        {
+            let name_field = open.name.clone();
+            name_field.update(cx, |editor, _| editor.set_text(&nick));
+        }
         parsed.widgets = std::mem::take(&mut open.saved.widgets);
         open.saved = parsed;
         if let Some(widgets) = parsed_widgets {

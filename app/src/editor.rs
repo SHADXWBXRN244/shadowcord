@@ -576,6 +576,8 @@ pub struct Editor {
     masked: bool,
     /// A form field: Enter reports `Submit` with no text and leaves the field as it is.
     keeps_text: bool,
+    /// A message box: the text a send empties it of comes back with undo (module 84046).
+    undoable_send: bool,
     /// Underlines misspelled words (the composer).
     spell: Option<Spell>,
     /// Styles the typed markdown while the preview setting is on (the composer).
@@ -667,6 +669,7 @@ impl Editor {
             reports_all_edits: false,
             masked: false,
             keeps_text: false,
+            undoable_send: false,
             align_end: false,
             single_line_scroll: None,
             scroll_box: None,
@@ -1014,6 +1017,22 @@ impl Editor {
         self.keeps_text = on;
     }
 
+    /// A message box: undo brings back the text a send emptied it of, as the official box does (module 822555 records
+    /// the value before the clear in the editor's history). Other fields drop their history with the text.
+    pub fn set_undoable_send(&mut self, on: bool) {
+        self.undoable_send = on;
+    }
+
+    /// Empties the field after its text was sent.
+    pub fn clear_sent(&mut self) {
+        self.vertical = None;
+        if self.undoable_send {
+            self.buffer.clear_as_edit();
+        } else {
+            self.buffer.clear();
+        }
+    }
+
     pub fn set_enter_inserts_newline(&mut self, on: bool) {
         self.enter_inserts_newline = on;
     }
@@ -1242,7 +1261,7 @@ impl Editor {
             return;
         }
         let text = self.buffer.text().trim().to_owned();
-        self.buffer.clear();
+        self.clear_sent();
         cx.emit(EditorEvent::Submit(text));
     }
 
@@ -2741,6 +2760,55 @@ mod navigation_tests {
             selection: gpui::black().into(),
             caret: gpui::white().into(),
         }
+    }
+
+    #[gpui::test]
+    fn undo_after_a_send_brings_the_message_back(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_window(|_, cx| {
+            let mut editor = Editor::new(style(), cx);
+            editor.set_undoable_send(true);
+            editor
+        });
+        let press = |key: &str, shift: bool| KeyDownEvent {
+            keystroke: gpui::Keystroke {
+                modifiers: gpui::Modifiers {
+                    control: true,
+                    shift,
+                    ..Default::default()
+                },
+                key: key.to_owned(),
+                key_char: None,
+            },
+            is_held: false,
+            prefer_character_input: false,
+        };
+        window
+            .update(cx, |editor, window, cx| {
+                editor.insert("hello", cx);
+                editor.submit(cx);
+                assert_eq!(editor.text(), "");
+                editor.on_key(&press("z", false), window, cx);
+                assert_eq!((editor.text(), editor.collapsed_caret()), ("hello", Some(5)));
+                // Redo shows the sent text again with the caret at its start, never the emptied box.
+                editor.on_key(&press("y", false), window, cx);
+                assert_eq!(
+                    (editor.text(), editor.collapsed_caret()),
+                    ("hello", Some(0))
+                );
+                editor.on_key(&press("z", false), window, cx);
+                editor.on_key(&press("z", true), window, cx);
+                assert_eq!(
+                    (editor.text(), editor.collapsed_caret()),
+                    ("hello", Some(0))
+                );
+                // Another field drops the text it submits with its history.
+                editor.set_undoable_send(false);
+                editor.insert("query", cx);
+                editor.submit(cx);
+                editor.on_key(&press("z", false), window, cx);
+                assert_eq!(editor.text(), "");
+            })
+            .unwrap();
     }
 
     #[gpui::test]

@@ -158,11 +158,13 @@ impl Root {
         open.widget_modal = None;
         open.widget_confirm_remove = None;
         open.error = None;
+        // A server nickname field holds the pending nickname, else the member's own, else nothing (`m` of module
+        // 957383 `uR`); the global name is only its preview.
         let shown = match (&open.pending.global_name, &open.pending.nickname, guild) {
             (_, Some(pending), Some(_)) | (Some(pending), _, None) => {
                 pending.clone().unwrap_or_default()
             }
-            (_, _, Some(_)) => nick.unwrap_or_else(|| me.display_name().to_owned()),
+            (_, _, Some(_)) => nick.unwrap_or_default(),
             _ => me.display_name().to_owned(),
         };
         let bio_text = open
@@ -177,8 +179,10 @@ impl Root {
             .as_deref()
             .unwrap_or(&open.saved.pronouns)
             .to_owned();
+        // An empty server nickname shows the global name in its place (the field's `preview`), so its placeholder
+        // ("Set a per-server nickname") is never drawn.
         let name_placeholder = if guild.is_some() {
-            dc_intl::t("YcDKr8").to_owned()
+            me.display_name().to_owned()
         } else {
             me.username.clone()
         };

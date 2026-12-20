@@ -449,6 +449,7 @@ impl Root {
             editor.set_markdown_preview(true);
             editor.set_ellipsis_placeholder(true);
             editor.set_placeholder(placeholder.clone());
+            editor.set_undoable_send(true);
             editor
         });
         cx.subscribe(&composer, move |this, composer, event, cx| {
@@ -469,7 +470,7 @@ impl Root {
                 };
                 this.start_local_send(channel, content, send.files, send.reply, Vec::new());
                 composer.update(cx, |editor, cx| {
-                    editor.set_text("");
+                    editor.clear_sent();
                     cx.notify();
                 });
                 cx.notify();
@@ -1729,6 +1730,95 @@ mod tests {
         assert_eq!(dragged_width(480., 800., 760., 905.), 497.);
         assert_eq!(dragged_width(480., 800., 900., 905.), 400.);
         assert_eq!(dragged_width(480., 800., 100., 1545.), 1137.);
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod send_tests {
+    use crate::{net::request_channel, ui::Root};
+    use dc_state::Id;
+    use gpui::Focusable as _;
+    use serde_json::json;
+
+    const ME: Id = 1;
+    const GUILD: Id = 100;
+    const CHAT: Id = 32;
+    const THREAD: Id = 33;
+
+    #[test]
+    fn undo_after_a_send_beside_the_channel_brings_the_message_back() {
+        std::thread::Builder::new()
+            .stack_size(256 << 20)
+            .spawn(|| {
+                let mut app = gpui::TestAppContext::single();
+                undo_after_a_send_beside_the_channel_brings_the_message_back_body(&mut app);
+                app.update(|cx| cx.quit());
+                app.run_until_parked();
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn undo_after_a_send_beside_the_channel_brings_the_message_back_body(
+        app: &mut gpui::TestAppContext,
+    ) {
+        let (requests, _queue) = request_channel();
+        let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+        let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+        root.update(cx, |root, cx| {
+            root.stores.dispatch(
+                "READY",
+                &json!({
+                    "user": {"id": ME.to_string(), "username": "me"},
+                    "guilds": [{
+                        "id": GUILD.to_string(),
+                        "properties": {"name": "fixture", "owner_id": ME.to_string()},
+                        "roles": [{"id": GUILD.to_string(), "name": "@everyone", "permissions": "3072"}],
+                        "channels": [{"id": CHAT.to_string(), "type": 0, "name": "chat", "position": 0}],
+                        "threads": [{
+                            "id": THREAD.to_string(), "guild_id": GUILD.to_string(),
+                            "parent_id": CHAT.to_string(), "owner_id": ME.to_string(), "type": 11,
+                            "name": "plans", "thread_metadata": {"archived": false, "locked": false},
+                        }],
+                    }],
+                    "private_channels": [],
+                }),
+            );
+            root.select(GUILD, Some(CHAT));
+            root.open_thread_side(THREAD, cx);
+        });
+        cx.run_until_parked();
+        let composer = root.read_with(cx, |root, _| {
+            root.thread_side
+                .as_ref()
+                .expect("the side panel")
+                .composer
+                .clone()
+        });
+        composer.update(cx, |editor, cx| {
+            editor.insert("hello", cx);
+            editor.submit(cx);
+        });
+        cx.run_until_parked();
+        root.read_with(cx, |root, cx| {
+            let sent = root
+                .stores
+                .messages
+                .get(&THREAD)
+                .is_some_and(|list| list.iter().any(|message| message.content == "hello"));
+            assert!(sent, "the message went out");
+            assert_eq!(composer.read(cx).text(), "");
+        });
+        cx.update(|window, cx| window.focus(&composer.read(cx).focus_handle(cx), cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-z");
+        composer.read_with(cx, |editor, _| {
+            assert_eq!(
+                (editor.text(), editor.collapsed_caret()),
+                ("hello", Some(5))
+            );
+        });
     }
 }
 

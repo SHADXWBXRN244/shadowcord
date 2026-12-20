@@ -124,6 +124,7 @@ pub(in crate::ui) fn purpose_kind(purpose: Purpose) -> &'static str {
         Purpose::GuildBanner => "GUILD_BANNER",
         Purpose::HomeHeader => "HOME_HEADER",
         Purpose::GroupIcon => "GROUP_ICON",
+        Purpose::EventCover => "SCHEDULED_EVENT_IMAGE",
     }
 }
 
