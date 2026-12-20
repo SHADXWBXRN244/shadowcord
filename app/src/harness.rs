@@ -2914,6 +2914,17 @@ pub async fn run(
                 let line = root.update(cx, |root, cx| root.script_content(rest, cx));
                 let _ = writeln!(output, "{line}");
             }
+            // Capture only: `modview open|seed|panel <name>` (see `ui/mod_view.rs`).
+            ["modview", rest @ ..] => {
+                let line = cx
+                    .update(|cx| {
+                        window.update(cx, |_, window, cx| {
+                            root.update(cx, |root, cx| root.script_mod_view(rest, window, cx))
+                        })
+                    })
+                    .unwrap_or_default();
+                let _ = writeln!(output, "{line}");
+            }
             // Capture only: `members sim <guild id> <member count>` (see `ui/member_subscriptions.rs`).
             ["members", rest @ ..] => {
                 let line = root.update(cx, |root, cx| {

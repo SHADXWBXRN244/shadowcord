@@ -278,6 +278,15 @@ impl Active {
     pub fn anchor(&self) -> Bounds<Pixels> {
         self.anchor
     }
+
+    /// The words of a plain tooltip.
+    #[cfg(all(test, feature = "capture"))]
+    pub fn text(&self) -> Option<&str> {
+        match &self.tip.body {
+            Body::Text(text) => Some(text),
+            _ => None,
+        }
+    }
 }
 
 /// Anchors are window-local. Only owner-placed tooltips without an explicit

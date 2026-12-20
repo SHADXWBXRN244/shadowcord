@@ -5,15 +5,21 @@
 //! `execute` functions do. Strings are from `design/snapshot/dumps/STRINGS/en-US.json`; rows and sizes from
 //! `design/dom/channel/autocomplete-slash-darker-cozy.json` and `apps-launcher-darker-cozy.json`.
 
+use super::motion::Transitions as _;
+use super::settings::ScrollSpring;
+use super::tooltip::{Body, Side, Tip};
 use super::{Root, color, editor_style, icon};
 use crate::editor::{Editor, EditorEvent};
 use crate::net::Request;
 use dc_state::{Channel, ChannelKind, Id, permissions};
 use gpui::{
-    AnyElement, Context, Entity, Focusable, FontWeight, IntoElement, MouseButton, ScrollHandle,
-    Window, div, img, prelude::*, px, relative,
+    AnyElement, Context, Entity, Focusable, FontWeight, IntoElement, MouseButton, Pixels,
+    ScrollHandle, SharedString, Window, div, img, prelude::*, px, relative,
 };
 use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// `ApplicationCommandOptionType`.
 pub(in crate::ui) const SUB_COMMAND: u64 = 1;
@@ -30,8 +36,28 @@ pub(in crate::ui) const ATTACHMENT: u64 = 11;
 
 /// The id the official gives the built-in "application".
 const BUILT_IN_APP: &str = "-1";
+/// The picture of an application without an icon (asset 532406, the last choice of module 486020's
+/// `getApplicationIconURL`), under the web app's `/assets/`; also its key among the images.
+const DEFAULT_APP_ICON: &str = "aa9bb230adf0286f.png";
 /// Rows the list shows before it scrolls (`MAX_LIST_HEIGHT` 420 in the capture).
 const LIST_HEIGHT: f32 = 420.;
+/// The list's measures (module 962125 as module 255397 sets it up): `listPadding` top, `sectionHeaderHeight`,
+/// `rowHeight`, and the `sectionMarginBottom` under every section but the last.
+const LIST_TOP: f32 = 8.;
+const HEADER_HEIGHT: f32 = 32.;
+const ROW_HEIGHT: f32 = 56.;
+const SECTION_GAP: f32 = 16.;
+/// How far below the scroll position a section's top may be and still count as the one in view (`scrollOffset` of
+/// module 255397's `Fk` call).
+const IN_VIEW_SLACK: f32 = 20.;
+/// The rail (module 255397's `ei` over the list of module 318845): `listPadding` top, and each icon's row
+/// (`categoryHeight`), 32 px and the 8 under it, 8 more over the separator before the built-ins.
+const RAIL_TOP: f32 = 16.;
+const RAIL_ROW: f32 = 40.;
+const RAIL_SEPARATOR: f32 = 8.;
+/// The rail's squircle (`svg-mask-squircle` of module 573435) drawn as a rounded square: the official corner passes
+/// 0.0849 of the size in from both sides at its middle, as a circle of 0.29 of the size does.
+const SQUIRCLE_CORNER: f32 = 0.29;
 /// The message length limit without Nitro, for options that carry a message (`getMaxMessageLength`).
 const MESSAGE_LIMIT: usize = 2000;
 
@@ -982,9 +1008,132 @@ pub(super) struct Choice {
 
 pub(super) struct List {
     pub commands: Vec<Cmd>,
+    /// The highlighted row, counted in the rows shown.
     pub selected: usize,
     pub scroll: ScrollHandle,
     pub query: String,
+    /// The application whose rail icon was pressed (`filteredSectionId` of module 842209 `cu`): only its commands are
+    /// listed until that icon is pressed again.
+    pub filter: Option<String>,
+    /// See [`List::active_section`].
+    active: Cell<usize>,
+    /// Where the list was when `active` was worked out; none before that, or since the commands changed.
+    active_at: Cell<Option<Pixels>>,
+    /// The rail's scroller.
+    pub rail: ScrollHandle,
+    /// The rail's animated scroll (module 354730's spring) to the section in view.
+    rail_spring: Rc<RefCell<ScrollSpring>>,
+}
+
+impl List {
+    /// The rows listed: every command, or only the filtered application's.
+    pub(super) fn shown(&self) -> impl Iterator<Item = &Cmd> {
+        self.commands.iter().filter(|command| {
+            self.filter
+                .as_deref()
+                .is_none_or(|app| group_key(command) == app)
+        })
+    }
+
+    /// The child of the list's scroller that draws shown row `row`: each application's header comes before its rows.
+    fn child_of(&self, row: usize) -> usize {
+        let mut last = None;
+        let headers = self
+            .shown()
+            .take(row + 1)
+            .filter(|command| last.replace(group_key(command)) != Some(group_key(command)))
+            .count();
+        row + headers
+    }
+
+    /// The application whose section is at the top of the list (`Fk` of module 887695): the last section shown whose
+    /// top is at most [`IN_VIEW_SLACK`] below the scroll position, else the first.
+    fn section_in_view(&self) -> Option<&str> {
+        let at = IN_VIEW_SLACK - f32::from(self.scroll.offset().y);
+        let mut top = LIST_TOP;
+        let mut in_view = None;
+        let mut last = None;
+        for command in self.shown() {
+            let app = group_key(command);
+            if last != Some(app) {
+                if last.is_some() {
+                    top += SECTION_GAP;
+                }
+                if in_view.is_some() && at < top {
+                    break;
+                }
+                in_view = Some(app);
+                last = Some(app);
+                top += HEADER_HEIGHT;
+            }
+            top += ROW_HEIGHT;
+        }
+        in_view
+    }
+
+    /// The application of each section of the rail (`sectionDescriptors`): every section, filtered or not.
+    fn sections(&self) -> Vec<&str> {
+        let mut sections: Vec<&str> = self.commands.iter().map(group_key).collect();
+        sections.dedup();
+        sections
+    }
+
+    /// The section in view as a place in the rail (`activeCategoryIndex` of module 850992's store), which the rail
+    /// follows. Worked out again only once the list moved or got other commands, as the official does on its scroll
+    /// event and on new commands: a filter set or cleared where the list already is leaves it. As in `Fk`, the place
+    /// of the section in view among the sections shown is checked against the stored place, which counts every
+    /// section: a filtered list shows its one section at 0, so a stored 0 stays.
+    fn active_section(&self) -> usize {
+        let at = self.scroll.offset().y;
+        if self.active_at.replace(Some(at)) != Some(at) {
+            let mut shown: Vec<&str> = self.shown().map(group_key).collect();
+            shown.dedup();
+            let in_view = self.section_in_view();
+            let local = shown.iter().position(|&app| Some(app) == in_view).unwrap_or(0);
+            if local != self.active.get() {
+                let app = shown.get(local);
+                let index = app.and_then(|app| self.sections().iter().position(|each| each == app));
+                if let Some(index) = index {
+                    let before = self.active.replace(index);
+                    if index != before {
+                        self.follow_rail(index, index > before);
+                    }
+                }
+            }
+        }
+        self.active.get()
+    }
+
+    /// Brings rail icon `index` into view as module 318845 does for a new `activeCategoryIndex`: module 962125's
+    /// `scrollRowIntoView`, animated, with module 255397's `getScrollOffsetForIndex` as the offset (`down` when the
+    /// index grew).
+    fn follow_rail(&self, index: usize, down: bool) {
+        let sections = self.sections();
+        let separated = |at: usize| sections.get(at + 1) == Some(&BUILT_IN_APP);
+        let height = |at: usize| RAIL_ROW + if separated(at) { RAIL_SEPARATOR } else { 0. };
+        let top = RAIL_TOP + (0..index).map(height).sum::<f32>();
+        let bottom = top + height(index);
+        let offset = match down {
+            true if separated(index) => 0.,
+            false if index == 0 => 0.,
+            _ => 8.,
+        };
+        let scroll = -f32::from(self.rail.offset().y);
+        let view = f32::from(self.rail.bounds().size.height);
+        let to = if top - offset <= scroll {
+            if index == 0 { 0. } else { top - offset }
+        } else if bottom + offset >= scroll + view {
+            bottom + offset - view
+        } else {
+            return;
+        };
+        let to = to.clamp(0., f32::from(self.rail.max_offset().y).max(0.));
+        if (to - scroll).abs() > 0.5 {
+            self.rail_spring
+                .borrow_mut()
+                .aim(f64::from(scroll), f64::from(to));
+        }
+    }
 }
 
 pub(super) struct Launcher {
@@ -1071,7 +1220,8 @@ impl Root {
     pub(super) fn refresh_slash(&mut self, query: Option<&str>, cx: &mut Context<Self>) {
         let query = query.filter(|_| self.slash.pending.is_none());
         let Some(query) = query else {
-            if self.slash.list.take().is_some() {
+            if self.slash.list.is_some() {
+                self.drop_slash_list();
                 self.redraw_composer(cx);
             }
             return;
@@ -1081,22 +1231,94 @@ impl Root {
         for command in &commands {
             self.request_command_icon(command);
         }
+        let iconless = commands
+            .iter()
+            .any(|command| command.icon.is_none() && command.app_id != BUILT_IN_APP);
+        if iconless {
+            self.request_image(
+                DEFAULT_APP_ICON.to_owned(),
+                format!("{}/assets/{DEFAULT_APP_ICON}", dc_proto::pin::WEBAPP_ORIGIN),
+            );
+        }
         if commands.is_empty() {
-            self.slash.list = None;
+            self.drop_slash_list();
             self.redraw_composer(cx);
             return;
         }
-        let (selected, scroll) = match self.slash.list.take() {
-            Some(old) if old.query == query => (old.selected.min(commands.len() - 1), old.scroll),
-            _ => (0, ScrollHandle::new()),
+        let list = match self.slash.list.take() {
+            Some(old) if old.query == query => {
+                // A filter stays while the commands load; an application gone from them takes it along. The filtered
+                // list goes back to its top when its commands change (the layout effect on `[E, y]` in module 255397).
+                let changed = old.commands != commands;
+                let filter = old
+                    .filter
+                    .filter(|app| commands.iter().any(|command| group_key(command) == app));
+                if filter.is_some() && changed {
+                    old.scroll.set_offset(gpui::Point::default());
+                }
+                if changed {
+                    old.active_at.set(None);
+                }
+                List {
+                    selected: old.selected.min(commands.len() - 1),
+                    commands,
+                    filter,
+                    ..old
+                }
+            }
+            _ => List {
+                commands,
+                selected: 0,
+                scroll: ScrollHandle::new(),
+                query: query.to_owned(),
+                filter: None,
+                active: Cell::new(0),
+                active_at: Cell::new(None),
+                rail: ScrollHandle::new(),
+                rail_spring: Rc::default(),
+            },
         };
-        self.slash.list = Some(List {
-            commands,
-            selected,
-            scroll,
-            query: query.to_owned(),
-        });
+        self.slash.list = Some(list);
         self.redraw_composer(cx);
+    }
+
+    /// A press on an application's icon in the rail (`onSectionClick` of module 255397): the list shows only that
+    /// application's commands, or every command again when its icon was the one filtering, from its top. The
+    /// highlighted row keeps its number.
+    pub(super) fn press_rail_section(&mut self, app: &str, cx: &mut Context<Self>) {
+        let Some(list) = self.slash.list.as_mut() else {
+            return;
+        };
+        // The icon was drawn for the list before this one, which may no longer have the application.
+        if !list.commands.iter().any(|command| group_key(command) == app) {
+            return;
+        }
+        list.filter = if list.filter.as_deref() == Some(app) {
+            None
+        } else {
+            Some(app.to_owned())
+        };
+        list.scroll.set_offset(gpui::Point::default());
+        self.redraw_composer(cx);
+    }
+
+    /// Closes the `/` list and the rail's tooltip with it: once its icon is no longer drawn, nothing else would.
+    pub(super) fn drop_slash_list(&mut self) {
+        self.slash.list = None;
+        if self
+            .tip
+            .as_ref()
+            .is_some_and(|tip| tip.key().starts_with(RAIL_TIP))
+        {
+            self.tip = None;
+        }
+        if self
+            .tip_pending
+            .as_ref()
+            .is_some_and(|tip| tip.key.starts_with(RAIL_TIP))
+        {
+            self.tip_pending = None;
+        }
     }
 
     fn request_command_icon(&mut self, command: &Cmd) {
@@ -1136,7 +1358,7 @@ impl Root {
 
     /// Puts the command's chip in the composer; `text` is what already stands for its first option.
     pub(super) fn begin_command(&mut self, cmd: Cmd, text: &str, cx: &mut Context<Self>) {
-        self.slash.list = None;
+        self.drop_slash_list();
         self.slash.notice = None;
         self.clear_slash_autocomplete();
         self.slash.pending = Some(Pending {
@@ -1735,15 +1957,20 @@ impl Root {
             return false;
         }
         if let Some(list) = self.slash.list.as_mut() {
-            let count = list.commands.len();
+            // A filter can leave the highlighted number past the rows shown: the arrows start from the last one.
+            if list.shown().next().is_none() {
+                list.filter = None;
+            }
+            let count = list.shown().count().max(1);
+            let at = list.selected.min(count - 1);
             match keys.key.as_str() {
                 "up" if !keys.modifiers.shift => {
-                    list.selected = (list.selected + count - 1) % count;
-                    list.scroll.scroll_to_item(list.selected);
+                    list.selected = (at + count - 1) % count;
+                    list.scroll.scroll_to_item(list.child_of(list.selected));
                 }
                 "down" if !keys.modifiers.shift => {
-                    list.selected = (list.selected + 1) % count;
-                    list.scroll.scroll_to_item(list.selected);
+                    list.selected = (at + 1) % count;
+                    list.scroll.scroll_to_item(list.child_of(list.selected));
                 }
                 "tab" | "enter" if !keys.modifiers.shift => {
                     let at = list.selected;
@@ -1751,7 +1978,7 @@ impl Root {
                     return true;
                 }
                 "escape" => {
-                    self.slash.list = None;
+                    self.drop_slash_list();
                     self.autocomplete.hidden = Some((
                         self.composer.entity_id(),
                         self.composer.read(cx).text().to_owned(),
@@ -1816,10 +2043,13 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(list) = self.slash.list.take() else {
-            return;
-        };
-        let Some(command) = list.commands.get(index).cloned() else {
+        // A highlighted number past the filtered rows takes nothing and leaves the list open (`onTabOrEnter`).
+        let Some(command) = self
+            .slash
+            .list
+            .as_ref()
+            .and_then(|list| list.shown().nth(index).cloned())
+        else {
             return;
         };
         self.begin_command(command, "", cx);
@@ -1992,8 +2222,34 @@ impl Root {
 
 const ANSWER: &str = "slash-answer:";
 
+/// The rail tooltips' key, followed by the application's id.
+const RAIL_TIP: &str = "slash-rail-tip-";
+
 fn group_key(command: &Cmd) -> &str {
     &command.app_id
+}
+
+/// Paints nothing: moves the rail along its animated scroll each frame, before the rail is drawn. A wheel over the
+/// rail lets the spring go.
+fn rail_driver(rail: ScrollHandle, spring: Rc<RefCell<ScrollSpring>>) -> impl IntoElement {
+    gpui::canvas(
+        move |_, window, _| {
+            let mut spring = spring.borrow_mut();
+            if !spring.is_animating() {
+                return;
+            }
+            if let Some(position) = spring.frame(super::motion::now()) {
+                let max = f32::from(rail.max_offset().y).max(0.);
+                let position = (position as f32).clamp(0., max);
+                rail.set_offset(gpui::point(px(0.), px(-position)));
+            }
+            if spring.is_animating() {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
 }
 
 impl Root {
@@ -2025,30 +2281,153 @@ impl Root {
         }
     }
 
+    /// The picture of an application (module 486020's `getApplicationIconURL`): its icon, else the default one; none
+    /// while it loads.
+    fn app_picture(&self, command: &Cmd) -> Option<Arc<gpui::Image>> {
+        let key = match &command.icon {
+            Some(hash) => format!("app-icon:{}:{hash}", command.app_id),
+            None => DEFAULT_APP_ICON.to_owned(),
+        };
+        self.images.get(&key).cloned()
+    }
+
+    /// The built-ins' icon (module 834968): the slash box in `--interactive-text-default`, `--interactive-text-hover`
+    /// under the pointer (the `group` of its rail item) and `--interactive-text-active` when marked
+    /// (`--primary-500` in the light theme).
+    fn built_in_icon(size: f32, marked: bool, group: Option<SharedString>) -> gpui::Svg {
+        let tint = match (marked, super::theme() == dc_tokens::Theme::Light) {
+            (true, true) => "--primary-500",
+            (true, false) => "--interactive-text-active",
+            (false, _) => "--interactive-text-default",
+        };
+        let slash_box = icon("slash_box", size, tint);
+        match group.filter(|_| !marked) {
+            Some(group) => slash_box.group_hover(group, |style| {
+                style.text_color(color("--interactive-text-hover"))
+            }),
+            None => slash_box,
+        }
+    }
+
+    /// A section's icon in the list's header, 16 px: the built-ins' box, else the application's picture, a circle.
+    fn header_icon(&self, command: &Cmd) -> AnyElement {
+        if command.app_id == BUILT_IN_APP {
+            return Self::built_in_icon(16., false, None).into_any_element();
+        }
+        match self.app_picture(command) {
+            Some(picture) => img(picture)
+                .size(px(16.))
+                .rounded(px(8.))
+                .flex_none()
+                .into_any_element(),
+            None => self.command_icon(command, 16.),
+        }
+    }
+
+    /// A section's icon in the rail (module 255397's `et.Rg`): the built-ins' box, 24 px in 4 px of padding; else the
+    /// application's picture (module 213404), a circle (`AVATAR_DEFAULT`), the squircle while marked or under the
+    /// pointer (the `group` of its rail item).
+    fn rail_icon(&self, command: &Cmd, marked: bool, group: SharedString) -> AnyElement {
+        if command.app_id == BUILT_IN_APP {
+            return div()
+                .size(px(32.))
+                .p(px(4.))
+                .child(
+                    Self::built_in_icon(24., marked, Some(group))
+                        .debug_selector(|| "slash-rail-built-in".to_owned()),
+                )
+                .into_any_element();
+        }
+        let Some(picture) = self.app_picture(command) else {
+            return self.command_icon(command, 32.);
+        };
+        let squircle = px(32. * SQUIRCLE_CORNER);
+        img(picture)
+            .size(px(32.))
+            .rounded(if marked { squircle } else { px(16.) })
+            .group_hover(group, |style| style.rounded(squircle))
+            .flex_none()
+            .into_any_element()
+    }
+
     /// The `/` list: the rail of applications on the left, the commands by application on the right.
     pub(super) fn slash_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let list = self.slash.list.as_ref()?;
+        let active = list.active_section();
+        let mut firsts: Vec<&Cmd> = list.commands.iter().collect();
+        firsts.dedup_by(|command, last| group_key(command) == group_key(last));
         let mut rail: Vec<AnyElement> = Vec::new();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        let mut last: Option<&str> = None;
-        for (index, command) in list.commands.iter().enumerate() {
-            if last != Some(group_key(command)) {
-                last = Some(group_key(command));
+        for (section, &command) in firsts.iter().enumerate() {
+            let app = group_key(command).to_owned();
+            let app_key = app.clone();
+            // A line between the last application and the built-ins (`builtInSeparator`).
+            let separated = app != BUILT_IN_APP
+                && firsts
+                    .get(section + 1)
+                    .is_some_and(|next| group_key(next) == BUILT_IN_APP);
+            // `isSelected` of module 255397's rail: the filtering application, else the section in view.
+            let marked = match &list.filter {
+                Some(filter) => *filter == app,
+                None => section == active,
+            };
+            let group = SharedString::from(format!("slash-rail-{section}"));
+            let item = div()
+                .id(("slash-rail", section))
+                .debug_selector(move || format!("slash-rail-{section}"))
+                .group(group.clone())
+                .size(px(32.))
+                .rounded(px(8.))
+                .cursor_pointer()
+                .rule(super::motion::Rule::SlashRail)
+                .when(marked, |item| item.bg(color("--background-base-low")))
+                .when(!marked, |item| {
+                    item.hover(|style| style.bg(color("--interactive-background-hover")))
+                })
+                .child(
+                    div()
+                        .size_full()
+                        .when(marked, |icon| {
+                            icon.debug_selector(|| "slash-rail-marked".to_owned())
+                        })
+                        .child(self.rail_icon(command, marked, group)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.press_rail_section(&app, cx);
+                }));
+            // The application's name, to the right (`X.m` with `text: i.name, position: "right"`).
+            let tip = Tip::body(Body::Text(command.app_name.clone().into()), Side::Right);
+            rail.push(
+                self.with_tip(format!("{RAIL_TIP}{app_key}"), tip, item, cx)
+                    .when(!separated, |item| item.mb(px(8.)))
+                    .into_any_element(),
+            );
+            if separated {
                 rail.push(
                     div()
-                        .size(px(32.))
-                        .mb(px(8.))
-                        .child(self.command_icon(command, 32.))
+                        .h(px(1.))
+                        .my(px(8.))
+                        .bg(color("--border-subtle"))
                         .into_any_element(),
                 );
+            }
+        }
+        let shown: Vec<&Cmd> = list.shown().collect();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut last: Option<&str> = None;
+        for (index, &command) in shown.iter().enumerate() {
+            let ends_section = shown
+                .get(index + 1)
+                .is_some_and(|next| group_key(next) != group_key(command));
+            if last != Some(group_key(command)) {
+                last = Some(group_key(command));
                 rows.push(
                     div()
-                        .h(px(32.))
+                        .h(px(HEADER_HEIGHT))
                         .px(px(8.))
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .child(self.command_icon(command, 16.))
+                        .child(self.header_icon(command))
                         .child(
                             div()
                                 .text_size(px(14.))
@@ -2064,7 +2443,9 @@ impl Root {
             rows.push(
                 div()
                     .id(("slash-row", index))
-                    .h(px(56.))
+                    .debug_selector(move || format!("slash-row-{index}"))
+                    .h(px(ROW_HEIGHT))
+                    .when(ends_section, |row| row.mb(px(SECTION_GAP)))
                     .px(px(8.))
                     .pt(px(8.))
                     .rounded(px(3.))
@@ -2128,18 +2509,29 @@ impl Root {
                 .overflow_hidden()
                 .bg(color("--background-surface-high"))
                 .flex()
-                .child(
+                .child(rail_driver(list.rail.clone(), list.rail_spring.clone()))
+                .child({
+                    let spring = list.rail_spring.clone();
+                    // `hideScrollbar`: the rail scrolls without a bar. Under the last icon are its row's 8 px and the
+                    // `listPadding` bottom 8.
                     div()
+                        .id("slash-rail-scroll")
+                        .debug_selector(|| "slash-rail-scroll".to_owned())
                         .w(px(48.))
                         .flex_none()
                         .bg(color("--background-base-lowest"))
-                        .p(px(8.))
-                        .pt(px(16.))
-                        .children(rail),
-                )
+                        .overflow_y_scroll()
+                        .track_scroll(&list.rail)
+                        .on_scroll(move |_, _, _| spring.borrow_mut().abort())
+                        .pt(px(RAIL_TOP))
+                        .px(px(8.))
+                        .pb(px(16.))
+                        .children(rail)
+                })
                 .child(
                     div()
                         .id("slash-scroll")
+                        .debug_selector(|| "slash-scroll".to_owned())
                         .flex_1()
                         .min_w(px(0.))
                         .overflow_y_scroll()
@@ -2149,6 +2541,21 @@ impl Root {
                         .pr(px(16.))
                         .children(rows),
                 )
+                .child({
+                    // The arrows move the list while it is laid out (`scroll_to_item`), after the rail was built for
+                    // where it was: then the rail is built again.
+                    let scroll = list.scroll.clone();
+                    let built_at = scroll.offset().y;
+                    gpui::canvas(
+                        move |_, window, _| {
+                            if scroll.offset().y != built_at {
+                                window.request_animation_frame();
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                })
                 .into_any_element(),
         )
     }
@@ -3313,6 +3720,435 @@ mod window_tests {
         });
         cx.run_until_parked();
         (root, rx, cx)
+    }
+
+    /// Three applications with three commands each, named `alpha-0` to `gamma-2`.
+    fn rail_index() -> Value {
+        let apps = ["Alpha", "Beta", "Gamma"];
+        let applications: Vec<Value> = apps
+            .iter()
+            .enumerate()
+            .map(|(at, name)| json!({"id": (700 + at).to_string(), "name": name}))
+            .collect();
+        let commands: Vec<Value> = (0..9)
+            .map(|n| {
+                json!({
+                    "id": (800 + n).to_string(),
+                    "application_id": (700 + n / 3).to_string(),
+                    "version": "1",
+                    "type": 1,
+                    "name": format!("{}-{}", apps[n / 3].to_lowercase(), n % 3),
+                    "description": "Does a thing",
+                    "contexts": [0],
+                    "integration_types": [0]
+                })
+            })
+            .collect();
+        json!({"applications": applications, "application_commands": commands})
+    }
+
+    /// Types `/` in #general, delivers `index` as the server's command index and draws the list.
+    fn open_slash(root: &Entity<Root>, index: Value, cx: &mut VisualTestContext) {
+        root.update_in(cx, |root, window, cx| {
+            window.focus(&root.composer.read(cx).focus_handle(cx), cx);
+            root.composer.update(cx, |ed, cx| {
+                ed.set_text("/");
+                cx.notify();
+            });
+            root.refresh_autocomplete(true, cx);
+            root.update(
+                Update::Fetched {
+                    key: format!("command-index:guild:{GUILD}"),
+                    body: index,
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+    }
+
+    fn press_key(root: &Entity<Root>, key: &'static str, cx: &mut VisualTestContext) {
+        let keystroke = gpui::Keystroke::parse(key).unwrap();
+        root.update_in(cx, |root, window, cx| {
+            root.slash_key(&keystroke, window, cx);
+        });
+        cx.run_until_parked();
+    }
+
+    fn shown_names(root: &Entity<Root>, cx: &mut VisualTestContext) -> Vec<String> {
+        root.read_with(cx, |root, _| {
+            let list = root.slash.list.as_ref().expect("the list is open");
+            list.shown().map(|command| command.name.clone()).collect()
+        })
+    }
+
+    /// Module 255397 `j`: an icon filters the list to its application and goes to the top, the highlighted number
+    /// stays, the editor keeps the focus; the same icon again lists everything.
+    #[test]
+    fn a_rail_icon_filters_the_list_to_its_application_and_pressed_again_lists_all() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            let all = shown_names(&root, cx);
+            assert_eq!(all[..9], ["alpha-0", "alpha-1", "alpha-2", "beta-0", "beta-1", "beta-2", "gamma-0", "gamma-1", "gamma-2"]);
+            root.update(cx, |root, cx| {
+                let list = root.slash.list.as_mut().unwrap();
+                list.selected = 2;
+                list.scroll.set_offset(gpui::point(px(0.), px(-100.)));
+                root.redraw_composer(cx);
+            });
+            cx.run_until_parked();
+
+            let beta = cx.debug_bounds("slash-rail-1").expect("the rail draws Beta's icon");
+            cx.simulate_click(beta.center(), gpui::Modifiers::none());
+            assert_eq!(shown_names(&root, cx), ["beta-0", "beta-1", "beta-2"]);
+            root.update_in(cx, |root, window, cx| {
+                let list = root.slash.list.as_ref().unwrap();
+                assert_eq!(list.filter.as_deref(), Some("701"));
+                assert_eq!(list.scroll.offset().y, px(0.));
+                assert_eq!(list.selected, 2);
+                assert!(root.composer.read(cx).focus_handle(cx).is_focused(window));
+            });
+
+            let beta = cx.debug_bounds("slash-rail-1").unwrap();
+            cx.simulate_click(beta.center(), gpui::Modifiers::none());
+            assert_eq!(shown_names(&root, cx), all);
+            root.read_with(cx, |root, _| {
+                assert_eq!(root.slash.list.as_ref().unwrap().filter, None);
+            });
+
+            // Enter takes the highlighted row among the shown ones.
+            let beta = cx.debug_bounds("slash-rail-1").unwrap();
+            cx.simulate_click(beta.center(), gpui::Modifiers::none());
+            press_key(&root, "enter", cx);
+            root.read_with(cx, |root, _| {
+                let pending = root.slash.pending.as_ref().map(|p| p.cmd.name.as_str());
+                assert_eq!(pending, Some("beta-2"));
+            });
+        });
+    }
+
+    /// `onTabOrEnter` and `onMoveSelection` with a highlighted number past the filtered rows: Enter takes nothing and
+    /// the list stays; the arrows move from the last row shown.
+    #[test]
+    fn a_highlight_past_the_filtered_rows_takes_nothing_and_the_arrows_come_back() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            root.update(cx, |root, cx| {
+                root.slash.list.as_mut().unwrap().selected = 7;
+                root.press_rail_section("700", cx);
+            });
+            press_key(&root, "enter", cx);
+            root.read_with(cx, |root, _| {
+                assert!(root.slash.pending.is_none());
+                assert!(root.slash.list.is_some(), "the list stays open");
+            });
+            press_key(&root, "down", cx);
+            root.read_with(cx, |root, _| assert_eq!(root.slash.list.as_ref().unwrap().selected, 0));
+        });
+    }
+
+    /// The arrows bring the highlighted row into view: the scroller's children are the headers and the rows, so the
+    /// row's child comes after one header per application before it.
+    #[test]
+    fn the_arrows_scroll_the_highlighted_row_into_view() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            // Up from the first row wraps to the last one, the end of the Built-In section.
+            press_key(&root, "up", cx);
+            let last = root.read_with(cx, |root, _| root.slash.list.as_ref().unwrap().selected);
+            assert!(last >= 9);
+            let selector: &'static str = Box::leak(format!("slash-row-{last}").into_boxed_str());
+            let row = cx.debug_bounds(selector).expect("the last row is drawn");
+            let scroller = cx.debug_bounds("slash-scroll").unwrap();
+            assert!(
+                row.top() >= scroller.top() && row.bottom() <= scroller.bottom(),
+                "row {row:?} outside {scroller:?}"
+            );
+        });
+    }
+
+    /// Wheels the scroller drawn with `selector` `dy` pixels down.
+    fn wheel(selector: &'static str, dy: f32, cx: &mut VisualTestContext) {
+        let scroller = cx.debug_bounds(selector).expect("the scroller is drawn");
+        cx.simulate_event(gpui::ScrollEvent {
+            position: scroller.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-dy))),
+            modifiers: gpui::Modifiers::default(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        cx.run_until_parked();
+    }
+
+    /// The place in the rail of the icon drawn marked.
+    fn marked_icon(cx: &mut VisualTestContext) -> Option<usize> {
+        let marked = cx.debug_bounds("slash-rail-marked")?;
+        (0..)
+            .map_while(|section| {
+                let selector: &'static str =
+                    Box::leak(format!("slash-rail-{section}").into_boxed_str());
+                cx.debug_bounds(selector)
+            })
+            .position(|icon| icon.contains(&marked.center()))
+    }
+
+    /// `Fk` of module 887695 with `scrollOffset: 20` over the measures of module 962125: Beta's section starts at
+    /// 8 + 32 + 3 * 56 + 16 = 224, so it is the one in view from 204 px down. A filter marks its application.
+    #[test]
+    fn the_rail_marks_the_section_at_the_top_of_the_list_as_it_scrolls() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            // The list is laid out as the measures say: Beta's first row is under Alpha's section, its gap and
+            // Beta's header.
+            let scroller = cx.debug_bounds("slash-scroll").unwrap();
+            let beta = cx.debug_bounds("slash-row-3").unwrap();
+            let expected = LIST_TOP + 2. * HEADER_HEIGHT + 3. * ROW_HEIGHT + SECTION_GAP;
+            assert_eq!(beta.top() - scroller.top(), px(expected));
+            assert_eq!(marked_icon(cx), Some(0));
+            wheel("slash-scroll", 203., cx);
+            assert_eq!(marked_icon(cx), Some(0));
+            wheel("slash-scroll", 1., cx);
+            assert_eq!(marked_icon(cx), Some(1));
+
+            // Gamma's filter takes the list back to its top: the section in view is worked out again, on the filtered
+            // list. Cleared where the list already is, the list does not move and the index stays.
+            root.update(cx, |root, cx| root.press_rail_section("702", cx));
+            cx.run_until_parked();
+            assert_eq!(marked_icon(cx), Some(2));
+            root.update(cx, |root, cx| root.press_rail_section("702", cx));
+            cx.run_until_parked();
+            assert_eq!(marked_icon(cx), Some(2));
+            wheel("slash-scroll", 1., cx);
+            assert_eq!(marked_icon(cx), Some(0));
+        });
+    }
+
+    /// `Fk` checks the section's place among the sections shown against the stored place among all of them: with the
+    /// first section in view the stored place is 0, and a filter's one section is also at 0, so Gamma's filter leaves
+    /// it. Cleared where the list already is, the rail marks the first section again.
+    #[test]
+    fn a_filter_pressed_from_the_first_section_leaves_the_first_section_marked_once_cleared() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            wheel("slash-scroll", 10., cx);
+            assert_eq!(marked_icon(cx), Some(0));
+            root.update(cx, |root, cx| root.press_rail_section("702", cx));
+            cx.run_until_parked();
+            assert_eq!(marked_icon(cx), Some(2));
+            root.update(cx, |root, cx| root.press_rail_section("702", cx));
+            cx.run_until_parked();
+            assert_eq!(marked_icon(cx), Some(0));
+        });
+    }
+
+    /// The arrows move the list while it is laid out; the rail marks the section then in view on the next frame.
+    #[test]
+    fn the_rail_marks_where_the_arrows_moved_the_list() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            // The frames the opening asked for run first, so the one after the press is the frame it asked for.
+            let settled = (0..10).any(|_| {
+                let ran = cx.update(|window, cx| window.simulate_next_frame(cx));
+                cx.run_until_parked();
+                ran == 0
+            });
+            assert!(settled, "the opening's frames come to an end");
+            press_key(&root, "up", cx);
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+            cx.run_until_parked();
+            let in_view = root.read_with(cx, |root, _| {
+                let list = root.slash.list.as_ref().unwrap();
+                assert!(list.scroll.offset().y < px(0.), "the list moved to its last row");
+                let in_view = list.section_in_view().unwrap().to_owned();
+                let mut sections: Vec<&str> = list.commands.iter().map(group_key).collect();
+                sections.dedup();
+                sections.iter().position(|app| *app == in_view)
+            });
+            assert_ne!(in_view, Some(0));
+            assert_eq!(marked_icon(cx), in_view);
+        });
+    }
+
+    /// Module 255397's rail puts each icon in a tooltip with its application's name, to the right, opened as the
+    /// pointer comes onto it.
+    #[test]
+    fn a_rail_icon_under_the_pointer_shows_its_application_name() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            let beta = cx.debug_bounds("slash-rail-1").unwrap();
+            cx.simulate_mouse_move(beta.center(), None, gpui::Modifiers::default());
+            cx.run_until_parked();
+            root.read_with(cx, |root, _| {
+                let tip = root.tip.as_ref().expect("a tooltip is open");
+                assert_eq!(tip.key(), "slash-rail-tip-701");
+                assert_eq!(tip.text(), Some("Beta"));
+            });
+        });
+    }
+
+    #[test]
+    fn closing_the_list_closes_the_rail_tooltip() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            let beta = cx.debug_bounds("slash-rail-1").unwrap();
+            cx.simulate_mouse_move(beta.center(), None, gpui::Modifiers::default());
+            cx.run_until_parked();
+            assert!(root.read_with(cx, |root, _| root.tip.is_some()));
+            press_key(&root, "escape", cx);
+            assert!(
+                root.read_with(cx, |root, _| root.tip.is_none()),
+                "the tooltip of an icon no longer drawn stays"
+            );
+        });
+    }
+
+    #[test]
+    fn a_press_for_an_application_gone_from_the_list_sets_no_filter_and_the_arrows_still_move() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            root.update(cx, |root, cx| root.press_rail_section("999", cx));
+            assert!(root.read_with(cx, |root, _| root.slash.list.as_ref().unwrap().filter.is_none()));
+            root.update(cx, |root, _| {
+                root.slash.list.as_mut().unwrap().filter = Some("999".to_owned());
+            });
+            press_key(&root, "down", cx);
+            assert!(root.read_with(cx, |root, _| root.slash.list.as_ref().unwrap().filter.is_none()));
+        });
+    }
+
+    /// `count` applications with one command each, named `app-00` and on.
+    fn many_apps_index(count: usize) -> Value {
+        let applications: Vec<Value> = (0..count)
+            .map(|n| json!({"id": (700 + n).to_string(), "name": format!("App {n:02}")}))
+            .collect();
+        let commands: Vec<Value> = (0..count)
+            .map(|n| {
+                json!({
+                    "id": (800 + n).to_string(),
+                    "application_id": (700 + n).to_string(),
+                    "version": "1",
+                    "type": 1,
+                    "name": format!("app-{n:02}"),
+                    "description": "Does a thing",
+                    "contexts": [0],
+                    "integration_types": [0]
+                })
+            })
+            .collect();
+        json!({"applications": applications, "application_commands": commands})
+    }
+
+    /// A mouse wheel glides the list (the smooth wheel layer). The rail glides after the sections that come into
+    /// view, 9 onwards here, and leaves the list's glide going: the list ends where the wheel sent it, 800 px and
+    /// then 9 lines of 100 / 3 px.
+    #[test]
+    fn the_rail_following_a_wheeled_list_leaves_its_glide_going() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            crate::ui::motion::force_reduced(Some(false));
+            open_slash(&root, many_apps_index(16), cx);
+            wheel("slash-scroll", 800., cx);
+            let list = cx.debug_bounds("slash-scroll").unwrap();
+            cx.simulate_mouse_move(list.center(), None, gpui::Modifiers::default());
+            cx.simulate_event(gpui::ScrollEvent {
+                position: list.center(),
+                delta: gpui::ScrollDelta::Lines(gpui::point(0., -9.)),
+                modifiers: gpui::Modifiers::default(),
+                touch_phase: gpui::TouchPhase::Moved,
+                source: gpui::ScrollSource::Pointer,
+            });
+            let offsets = |cx: &mut VisualTestContext| {
+                root.read_with(cx, |root, _| {
+                    let list = root.slash.list.as_ref().unwrap();
+                    (list.scroll.offset().y, list.rail.offset().y)
+                })
+            };
+            for _ in 0..2000 {
+                if offsets(cx).0 <= px(-1099.5) {
+                    break;
+                }
+                cx.update(|window, cx| window.simulate_next_frame(cx));
+                cx.run_until_parked();
+            }
+            let (list, rail) = offsets(cx);
+            assert!(rail < px(0.), "the rail follows the list");
+            assert!((list + px(1100.)).abs() < px(0.5), "the list stopped at {list:?}");
+        });
+    }
+
+    /// Module 318845's list scrolls the rail when its icons do not fit.
+    #[test]
+    fn a_rail_with_more_applications_than_fit_scrolls() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            open_slash(&root, many_apps_index(12), cx);
+            wheel("slash-rail-scroll", 100., cx);
+            root.read_with(cx, |root, _| {
+                let list = root.slash.list.as_ref().unwrap();
+                assert_eq!(list.rail.offset().y, px(-100.));
+            });
+        });
+    }
+
+    /// Module 318845 follows a new section in view: wheeled to its end, the list shows the built-ins, the 13th
+    /// section, and the rail glides (module 354730's spring) to their row, 16 + 11 * 40 + 48 = 504 to 544 px, with
+    /// `getScrollOffsetForIndex` 8 px under it: 544 + 8 - 420 = 132 px down.
+    #[test]
+    fn the_rail_follows_the_section_in_view() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            crate::ui::motion::freeze(Some(1000.));
+            open_slash(&root, many_apps_index(12), cx);
+            wheel("slash-scroll", 5000., cx);
+            let rail = |cx: &mut VisualTestContext| {
+                root.read_with(cx, |root, _| root.slash.list.as_ref().unwrap().rail.offset().y)
+            };
+            assert_eq!(rail(cx), px(0.), "the glide starts on the next frame");
+            crate::ui::motion::freeze(Some(1100.));
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+            cx.run_until_parked();
+            let gliding = rail(cx);
+            assert!(gliding < px(0.) && gliding > px(-132.), "{gliding:?} is on the way");
+            crate::ui::motion::freeze(Some(3000.));
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+            cx.run_until_parked();
+            assert_eq!(rail(cx), px(-132.));
+            let built_ins = cx.debug_bounds("slash-rail-12").expect("the built-ins' icon");
+            let view = cx.debug_bounds("slash-rail-scroll").unwrap();
+            assert!(built_ins.top() >= view.top() && built_ins.bottom() <= view.bottom());
+        });
+    }
+
+    /// Each section's icon is there from the start: the built-ins' slash box (module 834968), 24 px in 4 px of the
+    /// rail's 32 px item, and for an application without an icon the default picture (asset 532406 of module
+    /// 486020), asked for as the list opens.
+    #[test]
+    fn the_built_ins_show_their_box_and_applications_without_an_icon_the_default_one() {
+        run_on_big_stack(|cx| {
+            let (root, mut rx, cx) = setup(cx);
+            open_slash(&root, rail_index(), cx);
+            let item = cx.debug_bounds("slash-rail-3").expect("the built-ins' item");
+            let slash_box = cx.debug_bounds("slash-rail-built-in").expect("their box");
+            assert_eq!(slash_box.size, gpui::size(px(24.), px(24.)));
+            assert_eq!(slash_box.origin, item.origin + gpui::point(px(4.), px(4.)));
+            let mut asked = Vec::new();
+            while let Some(request) = rx.try_recv() {
+                if let Request::Image { url, .. } = request {
+                    asked.push(url);
+                }
+            }
+            let default = format!("{}/assets/{DEFAULT_APP_ICON}", dc_proto::pin::WEBAPP_ORIGIN);
+            assert!(asked.contains(&default), "{asked:?}");
+        });
     }
 
     fn drain_command_index_fetches(rx: &mut RequestQueue) -> Vec<(String, String)> {
