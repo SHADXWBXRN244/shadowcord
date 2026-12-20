@@ -1496,6 +1496,7 @@ impl Root {
                         })
                         .child(
                             button(format!("overlay-invite-{user}"), invite_label, invite_icon)
+                                .debug_selector(move || format!("overlay-invite-{user}"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     match this.overlay.activity_invite_sent.get(&user) {
@@ -1814,5 +1815,197 @@ mod root_tests {
             // Nothing else on the overlay loads it, so the row has to ask or it stays an empty circle.
             assert!(root.avatar_wants.borrow().iter().any(|(wanted, _)| *wanted == key));
         });
+    }
+
+    /// A text system that gives every glyph a 10 px raster and notes the scale each raster is made at: one per atlas
+    /// entry, as gpui rasterizes a glyph only for a key it has no tile for.
+    #[derive(Default)]
+    struct RasterScales(std::sync::Mutex<Vec<f32>>);
+
+    impl gpui::PlatformTextSystem for RasterScales {
+        fn add_fonts(&self, fonts: Vec<std::borrow::Cow<'static, [u8]>>) -> anyhow::Result<()> {
+            gpui::NoopTextSystem.add_fonts(fonts)
+        }
+
+        fn all_font_names(&self) -> Vec<String> {
+            gpui::NoopTextSystem.all_font_names()
+        }
+
+        fn font_id(&self, descriptor: &gpui::Font) -> anyhow::Result<gpui::FontId> {
+            gpui::NoopTextSystem.font_id(descriptor)
+        }
+
+        fn font_metrics(&self, font_id: gpui::FontId) -> gpui::FontMetrics {
+            gpui::NoopTextSystem.font_metrics(font_id)
+        }
+
+        fn typographic_bounds(
+            &self,
+            font_id: gpui::FontId,
+            glyph_id: gpui::GlyphId,
+        ) -> anyhow::Result<gpui::Bounds<f32>> {
+            gpui::NoopTextSystem.typographic_bounds(font_id, glyph_id)
+        }
+
+        fn advance(&self, font_id: gpui::FontId, glyph_id: gpui::GlyphId) -> anyhow::Result<gpui::Size<f32>> {
+            gpui::NoopTextSystem.advance(font_id, glyph_id)
+        }
+
+        fn glyph_for_char(&self, font_id: gpui::FontId, ch: char) -> Option<gpui::GlyphId> {
+            gpui::NoopTextSystem.glyph_for_char(font_id, ch)
+        }
+
+        fn glyph_raster_bounds(
+            &self,
+            _: &gpui::RenderGlyphParams,
+        ) -> anyhow::Result<gpui::Bounds<gpui::DevicePixels>> {
+            Ok(gpui::Bounds::new(
+                gpui::point(gpui::DevicePixels(0), gpui::DevicePixels(0)),
+                gpui::size(gpui::DevicePixels(10), gpui::DevicePixels(10)),
+            ))
+        }
+
+        fn rasterize_glyph(
+            &self,
+            params: &gpui::RenderGlyphParams,
+            raster_bounds: gpui::Bounds<gpui::DevicePixels>,
+        ) -> anyhow::Result<(gpui::Size<gpui::DevicePixels>, Vec<u8>)> {
+            self.0.lock().unwrap().push(params.scale_factor);
+            Ok((raster_bounds.size, Vec::new()))
+        }
+
+        fn layout_line(&self, text: &str, font_size: gpui::Pixels, runs: &[gpui::FontRun]) -> gpui::LineLayout {
+            gpui::NoopTextSystem.layout_line(text, font_size, runs)
+        }
+
+        fn recommended_rendering_mode(
+            &self,
+            font_id: gpui::FontId,
+            font_size: gpui::Pixels,
+        ) -> gpui::TextRenderingMode {
+            gpui::NoopTextSystem.recommended_rendering_mode(font_id, font_size)
+        }
+    }
+
+    /// One toast card at a stack scale the test sets.
+    struct Card {
+        root: gpui::Entity<Root>,
+        id: u64,
+        toast: Toast,
+        scale: std::rc::Rc<std::cell::Cell<f32>>,
+    }
+
+    impl gpui::Render for Card {
+        fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+            let pose = dc_overlay::notify::Pose {
+                opacity: 1.,
+                scale: self.scale.get(),
+                offset: 0.,
+                content_opacity: 1.,
+                height: 60.,
+            };
+            let (id, toast) = (self.id, self.toast.clone());
+            let card = self
+                .root
+                .update(cx, |root, cx| root.overlay_toast_card(id, &toast, Some(pose), false, false, cx));
+            div().w(px(400.)).h(px(200.)).child(card)
+        }
+    }
+
+    /// A card going from the back of the stack (70 %) to the front rasterizes its text at a few scales, not at one per
+    /// frame: each new scale was a new atlas entry for every glyph on the card, and the atlas grew with every toast.
+    #[test]
+    fn a_toast_scaling_to_the_front_rasterizes_its_text_at_a_few_scales() {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                let text = std::sync::Arc::new(RasterScales::default());
+                let mut app = gpui::TestAppContext::build_with_text_system(
+                    gpui::TestDispatcher::new(0),
+                    None,
+                    text.clone(),
+                );
+                a_toast_scaling_to_the_front_rasterizes_its_text_at_a_few_scales_body(&mut app, &text);
+                app.run_until_parked();
+                app.update(|cx| cx.quit());
+                app.run_until_parked();
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn a_toast_scaling_to_the_front_rasterizes_its_text_at_a_few_scales_body(
+        app: &mut gpui::TestAppContext,
+        text: &RasterScales,
+    ) {
+        let (requests, _queue) = crate::net::request_channel();
+        let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+        let root = app.new(|cx| Root::new(requests, updates, cx));
+        let (id, toast) = root.update(app, |root, cx| {
+            root.stores.dispatch(
+                "READY",
+                &serde_json::json!({
+                    "user": {"id": "1", "username": "me"},
+                    "guilds": [{
+                        "id": "10",
+                        "name": "Guild",
+                        "channels": [{"id": "100", "type": 0, "name": "general"}]
+                    }],
+                    "users": [{"id": "2", "username": "alice", "global_name": "Alice"}]
+                }),
+            );
+            root.overlay_change_layout(|layout| {
+                layout.reset(&mut super::super::overlay::test_widget_ids());
+                true
+            });
+            root.overlay.locked = true;
+            root.overlay.shown = Some((
+                dc_overlay::decision::Rect {
+                    x: 0,
+                    y: 0,
+                    width: 1280,
+                    height: 720,
+                },
+                true,
+            ));
+            let author = root.stores.users[&2].clone();
+            root.overlay_text_notice(
+                (100, Some(501)),
+                &author,
+                "Alice".to_owned(),
+                "a message on the card".to_owned(),
+                None,
+                cx,
+            );
+            let entry = &root.overlay.notices.entries()[0];
+            (entry.id, entry.content.clone())
+        });
+        let scale = std::rc::Rc::new(std::cell::Cell::new(0.));
+        let shown = scale.clone();
+        let (_, cx) = app.add_window_view(|_, _| Card {
+            root,
+            id,
+            toast,
+            scale: shown,
+        });
+        cx.run_until_parked();
+        // 61 frames from the back of the stack (spring 0, drawn at 0.7) to the front (1), one drawn per update.
+        for step in 0..=60 {
+            scale.set(step as f32 / 60.);
+            cx.update(|window, _| window.refresh());
+        }
+        let window_scale = cx.update(|window, _| window.scale_factor());
+        let rasters = text.0.lock().unwrap().clone();
+        assert!(rasters.contains(&window_scale), "at the front the text is rasterized at the window's scale");
+        let mut scales: Vec<u32> = rasters.iter().map(|scale| scale.to_bits()).collect();
+        scales.sort_unstable();
+        scales.dedup();
+        // 0.7 to 1 in steps of 1/64: 45/64 to 64/64, 20 scales; far fewer and the frames were not drawn.
+        assert!(
+            (10..=20).contains(&scales.len()),
+            "{} raster scales for 61 frames",
+            scales.len()
+        );
     }
 }

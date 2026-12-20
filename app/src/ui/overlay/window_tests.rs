@@ -49,7 +49,7 @@ fn unlocked_widgets_block_overlay_background_and_locked_passes_through() {
                 .unwrap(),
             );
             root.overlay_change_layout(|layout| {
-                layout.reset(&mut super::new_widget_id);
+                layout.reset(&mut super::test_widget_ids());
                 true
             });
             root.script_overlay(&["global", "on"], cx);
@@ -350,6 +350,11 @@ fn with_the_overlay_chat_a_text_or_now_playing_click_opens_the_chat_widget() {
             );
             root.select(10, Some(99));
             root.overlay.chat_variant = Some(Some(1));
+            // The default layout, whatever the tests running alongside left in the shared storage.
+            root.overlay_change_layout(|layout| {
+                layout.reset(&mut super::test_widget_ids());
+                true
+            });
             root.script_overlay(&["global", "on"], cx);
             root.script_overlay(&["game", "on"], cx);
             root.script_overlay(&["demo"], cx);
@@ -379,9 +384,14 @@ fn with_the_overlay_chat_a_text_or_now_playing_click_opens_the_chat_widget() {
             cx.observe(&shown, |_, _, cx| cx.notify()).detach();
             Host(shown)
         });
+        overlay_cx.simulate_resize(size(px(1280.), px(720.)));
         overlay_cx.update(|window, _| window.activate_window());
         overlay_cx.run_until_parked();
         while queue.try_recv().is_some() {}
+        let composer_drawn = |cx: &mut gpui::VisualTestContext| {
+            root.read_with(cx, |root, _| root.tip_anchors.borrow().contains_key("overlay-composer-box"))
+        };
+        assert!(!composer_drawn(overlay_cx), "locked, the Chat widget is not drawn");
 
         // A locked text click (module 847181 with `hasChat`): acked, the Chat widget opens the channel around the
         // message, the overlay unlocks, the toast goes and the composer takes the keyboard; the main window stays
@@ -423,6 +433,7 @@ fn with_the_overlay_chat_a_text_or_now_playing_click_opens_the_chat_widget() {
             )),
             "a channel not loaded yet loads around the message"
         );
+        assert!(composer_drawn(overlay_cx), "the Chat widget draws its composer");
         let focused = overlay_cx.update(|window, cx| {
             gpui::Focusable::focus_handle(root.read(cx).composer.read(cx), cx).is_focused(window)
         });
@@ -465,6 +476,127 @@ fn with_the_overlay_chat_a_text_or_now_playing_click_opens_the_chat_widget() {
                 "the toast goes"
             );
         });
+    });
+}
+
+/// Clicks a locked Now Playing notification for `user` with the overlay chat on; its id and the key of the
+/// `POST /users/@me/channels` the click sent.
+fn now_playing_click(
+    root: &Entity<Root>,
+    queue: &mut crate::net::RequestQueue,
+    user: u64,
+    cx: &mut gpui::VisualTestContext,
+) -> (u64, String) {
+    let notice = root.update(cx, |root, cx| {
+        root.overlay.locked = true;
+        root.overlay_now_playing_toast(user, "888", &serde_json::json!({"name": "Demo Game"}), true, cx);
+        let notice = root
+            .overlay
+            .notices
+            .entries()
+            .iter()
+            .find(|entry| entry.content.kind == super::ToastKind::NowPlaying)
+            .map(|entry| entry.id)
+            .expect("the Now Playing toast is listed");
+        root.overlay_toast_action(notice, super::ToastAction::Click, cx);
+        notice
+    });
+    cx.run_until_parked();
+    let mut key = None;
+    while let Some(request) = queue.try_recv() {
+        if let crate::net::Request::Rest {
+            key: Some(sent),
+            route,
+            ..
+        } = request
+            && route == "/users/@me/channels"
+        {
+            key = Some(sent);
+        }
+    }
+    (notice, key.expect("the click asks for the DM"))
+}
+
+/// Module 847181 with `hasChat` awaits `D$` (DM_USER) before it unlocks and dismisses. `D$` (module 145567) gives null
+/// for a DM it cannot get, and the click still ends then.
+#[test]
+fn a_now_playing_click_waits_for_the_dm_before_it_unlocks_and_dismisses() {
+    window_test(|app| {
+        let (requests, mut queue) = request_channel();
+        let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+        let root = app.new(|cx| Root::new(requests, updates, cx));
+        root.update(app, |root, cx| {
+            root.stores.dispatch(
+                "READY",
+                &serde_json::json!({
+                    "user": {"id": "1", "username": "me"},
+                    "users": [{"id": "2", "username": "alice"}, {"id": "3", "username": "bob"}]
+                }),
+            );
+            root.overlay.chat_variant = Some(Some(1));
+            root.script_overlay(&["global", "on"], cx);
+            root.script_overlay(&["game", "on"], cx);
+            root.script_overlay(&["demo"], cx);
+            root.overlay.shown = Some((
+                dc_overlay::decision::Rect {
+                    x: 0,
+                    y: 0,
+                    width: 1280,
+                    height: 720,
+                },
+                true,
+            ));
+            cx.notify();
+        });
+        let shown = root.clone();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            cx.observe(&shown, |_, _, cx| cx.notify()).detach();
+            Host(shown)
+        });
+        cx.run_until_parked();
+        while queue.try_recv().is_some() {}
+        let listed = |cx: &mut gpui::VisualTestContext, notice: u64| {
+            root.read_with(cx, |root, _| {
+                root.overlay.notices.entries().iter().any(|entry| entry.id == notice)
+            })
+        };
+
+        // No DM with alice yet: the click waits for it, the overlay locked and the toast up.
+        let (notice, key) = now_playing_click(&root, &mut queue, 2, cx);
+        root.read_with(cx, |root, _| {
+            assert!(root.overlay.locked, "the overlay stays locked until the DM is there");
+            assert_eq!(root.overlay.text_chat.selected(), None);
+        });
+        assert!(listed(cx, notice), "the toast stays until the DM is there");
+        // The DM comes: it opens in the Chat widget, then the overlay unlocks and the toast goes.
+        root.update(cx, |root, cx| {
+            let report = serde_json::json!({
+                "ok": true,
+                "body": {"id": "300", "type": 1, "recipients": [{"id": "2", "username": "alice"}]}
+            });
+            assert!(root.friends_fetched(&key, &report, cx));
+        });
+        cx.run_until_parked();
+        root.read_with(cx, |root, _| {
+            assert_eq!(root.overlay.text_chat.selected(), Some(300), "the DM opens in the Chat widget");
+            assert!(!root.overlay.locked, "then the overlay unlocks");
+        });
+        assert!(!listed(cx, notice), "and the toast goes");
+
+        // bob refuses DMs: nothing opens, and once the answer is in the overlay unlocks and the toast goes.
+        let (notice, key) = now_playing_click(&root, &mut queue, 3, cx);
+        assert!(root.read_with(cx, |root, _| root.overlay.locked));
+        assert!(listed(cx, notice));
+        root.update(cx, |root, cx| {
+            let report = serde_json::json!({"ok": false, "status": 403, "body": {"code": 50007}});
+            assert!(root.friends_fetched(&key, &report, cx));
+        });
+        cx.run_until_parked();
+        root.read_with(cx, |root, _| {
+            assert_eq!(root.overlay.text_chat.selected(), Some(300), "no other chat opens");
+            assert!(!root.overlay.locked, "the click still unlocks");
+        });
+        assert!(!listed(cx, notice), "and dismisses");
     });
 }
 
@@ -511,7 +643,7 @@ fn the_overlay_chat_composer_is_measured_apart_from_the_apps() {
             root.select(10, Some(100));
             root.overlay.chat_variant = Some(Some(1));
             root.overlay_change_layout(|layout| {
-                layout.reset(&mut super::new_widget_id);
+                layout.reset(&mut super::test_widget_ids());
                 true
             });
             root.script_overlay(&["global", "on"], cx);
@@ -618,7 +750,7 @@ fn activity_widget_handles_custom_status_local_fallback_alt_id_and_empty_frame()
                 }),
             );
             root.overlay_change_layout(|layout| {
-                layout.reset(&mut super::new_widget_id);
+                layout.reset(&mut super::test_widget_ids());
                 true
             });
             // Force chat experiment off so ACTIVITY is in the default layout.
@@ -829,7 +961,7 @@ fn text_notifications_stack_leave_and_press_as_module_57019_and_376113() {
                 }),
             );
             root.overlay_change_layout(|layout| {
-                layout.reset(&mut super::new_widget_id);
+                layout.reset(&mut super::test_widget_ids());
                 true
             });
             root.overlay.locked = true;
@@ -972,6 +1104,71 @@ fn text_notifications_stack_leave_and_press_as_module_57019_and_376113() {
     });
 }
 
+/// Under reduced motion a click does not press the card: its spring would only snap, and the overlay would draw the
+/// same frame again until the override went 300 ms later.
+#[test]
+fn under_reduced_motion_a_toast_click_draws_no_press() {
+    window_test(|app| {
+        let (requests, _queue) = request_channel();
+        let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+        let root = app.new(|cx| Root::new(requests, updates, cx));
+        let toast = root.update(app, |root, cx| {
+            root.stores.dispatch(
+                "READY",
+                &serde_json::json!({
+                    "user": {"id": "1", "username": "me"},
+                    "guilds": [{
+                        "id": "10",
+                        "name": "Guild",
+                        "channels": [{"id": "100", "type": 0, "name": "general"}]
+                    }],
+                    "users": [{"id": "2", "username": "alice", "global_name": "Alice"}]
+                }),
+            );
+            root.overlay_change_layout(|layout| {
+                layout.reset(&mut super::test_widget_ids());
+                true
+            });
+            root.overlay.locked = true;
+            root.overlay.shown = Some((
+                dc_overlay::decision::Rect {
+                    x: 0,
+                    y: 0,
+                    width: 1280,
+                    height: 720,
+                },
+                true,
+            ));
+            text_notice(root, 501, "a message", cx)
+        });
+        let shown = root.clone();
+        let (_, cx) = app.add_window_view(|_, cx| {
+            cx.observe(&shown, |_, _, cx| cx.notify()).detach();
+            Host(shown)
+        });
+        cx.simulate_resize(size(px(1280.), px(720.)));
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        root.update(cx, |root, _| settle_springs(root));
+        cx.refresh().unwrap();
+        assert!(
+            !root.read_with(cx, |root, _| root.overlay.animating),
+            "nothing moves once the toast is in"
+        );
+
+        crate::ui::motion::force_reduced(Some(true));
+        crate::ui::motion::begin_frame(false);
+        root.update(cx, |root, cx| root.overlay_toast_card_click(toast, None, cx));
+        cx.refresh().unwrap();
+        root.read_with(cx, |root, _| {
+            assert!(root.overlay.toast_press.is_empty(), "the click presses nothing");
+            assert!(!root.overlay.animating, "and asks for no frame after this one");
+        });
+        crate::ui::motion::force_reduced(None);
+        crate::ui::motion::begin_frame(false);
+    });
+}
+
 #[test]
 fn the_text_toast_body_is_the_message_markup() {
     window_test(|app| {
@@ -1056,13 +1253,26 @@ fn the_overlay_keeps_nothing_for_toasts_invites_and_games_that_are_gone() {
                     "activities": [{"name": "Game", "type": 0, "application_id": "77"}],
                 }),
             );
+            // The own activity on the same game: the Activity widget opens with it (module 243612).
+            root.stores.dispatch(
+                "PRESENCE_UPDATE",
+                &serde_json::json!({
+                    "user": {"id": "1"},
+                    "status": "online",
+                    "activities": [{"name": "Game", "type": 0, "application_id": "77"}],
+                }),
+            );
             root.overlay_change_layout(|layout| {
-                layout.reset(&mut super::new_widget_id);
+                layout.reset(&mut super::test_widget_ids());
                 true
             });
+            // The chat experiment off, so ACTIVITY is in the default layout.
+            root.overlay.chat_variant = Some(None);
             root.script_overlay(&["global", "on"], cx);
             root.script_overlay(&["game", "on"], cx);
             root.script_overlay(&["demo"], cx);
+            // The game in focus is the one the friend and this account play.
+            root.overlay.demo.as_mut().expect("the demo game").game.id = Some("77".to_owned());
             root.overlay.locked = true;
             root.overlay.shown = Some((
                 dc_overlay::decision::Rect {
@@ -1110,18 +1320,38 @@ fn the_overlay_keeps_nothing_for_toasts_invites_and_games_that_are_gone() {
         assert!(!measured(cx), "a toast that has left keeps no measure");
 
         // An invite sent from a friend's row stays while the row is drawn, and goes the frame after it is not.
+        // Unlocked with the own activity on the friend's game, the Activity widget draws the row.
         root.update(cx, |root, cx| {
-            assert!(root.overlay_friends_playing("77", 5, true, cx).is_some());
-            let now = root.overlay_now();
-            root.overlay.activity_invite_sent.insert(2, now);
+            root.overlay.locked = false;
+            root.overlay.show_widgets = true;
             cx.notify();
         });
+        cx.refresh().unwrap();
+        let invite = cx
+            .debug_bounds("overlay-invite-2")
+            .expect("the Activity widget draws the friend's invite button");
+        cx.simulate_click(invite.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert!(
+            root.read_with(cx, |root, _| root.overlay.activity_invite_sent.contains_key(&2)),
+            "the click sends the invite"
+        );
+        root.update(cx, |_, cx| cx.notify());
         cx.refresh().unwrap();
         assert!(
             root.read_with(cx, |root, _| root.overlay.activity_invite_sent.contains_key(&2)),
             "the invite drawn in the last frame is kept"
         );
-        root.update(cx, |_, cx| cx.notify());
+        // The friend stops playing: no row draws the button, and the frame after one without it forgets the invite.
+        root.update(cx, |root, cx| {
+            root.stores.dispatch(
+                "PRESENCE_UPDATE",
+                &serde_json::json!({"user": {"id": "2"}, "status": "online", "activities": []}),
+            );
+            cx.notify();
+        });
+        cx.refresh().unwrap();
+        assert!(cx.debug_bounds("overlay-invite-2").is_none(), "the button is gone");
         cx.refresh().unwrap();
         assert!(
             root.read_with(cx, |root, _| root.overlay.activity_invite_sent.is_empty()),
@@ -1130,6 +1360,8 @@ fn the_overlay_keeps_nothing_for_toasts_invites_and_games_that_are_gone() {
 
         // A Now Playing time past the 30 minutes goes at the next look; a recent one stays and still holds back.
         root.update(cx, |root, cx| {
+            // Back to the made-up game, which has no id.
+            root.overlay.demo.as_mut().expect("the demo game").game.id = None;
             let now = chrono::Utc::now().timestamp_millis() as f64;
             let resend = dc_overlay::nudge::NOW_PLAYING_RESEND_MS;
             root.overlay
@@ -1154,7 +1386,7 @@ fn the_layout_is_read_again_only_after_the_storage_changes() {
         let root = app.new(|cx| Root::new(requests, updates, cx));
         root.update(app, |root, _| {
             root.overlay_change_layout(|layout| {
-                layout.reset(&mut super::new_widget_id);
+                layout.reset(&mut super::test_widget_ids());
                 true
             });
             let store = dc_overlay::layout::STORE;

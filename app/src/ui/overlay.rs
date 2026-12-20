@@ -832,6 +832,17 @@ pub(super) fn new_widget_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+/// Widget ids for a test's layout reset, the same on every reset: the tests share the stored layout, and a reset with
+/// new ids changed the element ids of the widgets a test running alongside was clicking.
+#[cfg(all(test, feature = "capture"))]
+pub(super) fn test_widget_ids() -> impl FnMut() -> String {
+    let mut next = 0;
+    move || {
+        next += 1;
+        format!("test-widget-{next}")
+    }
+}
+
 // ----- the decision and the window -----
 
 impl Root {
@@ -1821,6 +1832,11 @@ impl Root {
 
     /// A click on a toast (`handleMouseClick` of module 376113): its scale springs to 0.975 from where it is.
     pub(super) fn overlay_toast_press_start(&mut self, id: u64, now: f64) {
+        // No press under reduced motion: its spring would only snap, and the same card would be drawn again every
+        // frame until the override went 300 ms later.
+        if super::motion::reduced() {
+            return;
+        }
         let config = SpringConfig::new(300., 8.).mass(1.);
         let mut spring = self
             .overlay
@@ -1841,13 +1857,13 @@ impl Root {
     /// A toast's `scaleOverride` at `now`, while it has one: at its first rest the spring heads back to 1 and the
     /// override goes 300 ms later, wherever the spring is then.
     pub(super) fn overlay_toast_press_scale(&mut self, id: u64, now: f64) -> Option<f32> {
-        let reduced = super::motion::reduced();
-        let press = self.overlay.toast_press.get_mut(&id)?;
-        if reduced {
-            press.spring.snap(press.spring.target(), now);
-        } else {
-            press.spring.step_to(now);
+        // A press from before motion was reduced goes at once.
+        if super::motion::reduced() {
+            self.overlay.toast_press.remove(&id);
+            return None;
         }
+        let press = self.overlay.toast_press.get_mut(&id)?;
+        press.spring.step_to(now);
         if press.clear_at.is_none() && press.spring.is_done() {
             press.spring.retarget(1., now);
             press.clear_at = Some(now + TOAST_PRESS_HOLD_MS);
@@ -3048,7 +3064,7 @@ impl Root {
                     self.overlay_focus_main_window(cx);
                 }
             }
-            (action, _) => self.overlay_payload_action(&toast.payload, action, cx, dismiss),
+            (action, _) => self.overlay_payload_action(id, &toast.payload, action, cx, dismiss),
         }
         self.overlay_schedule_tick(cx);
         cx.notify();
@@ -3057,6 +3073,7 @@ impl Root {
     /// The buttons and click of the welcome nudge, the activity toasts and the Now Playing pill (module 348639).
     fn overlay_payload_action(
         &mut self,
+        id: u64,
         payload: &Payload,
         action: ToastAction,
         cx: &mut Context<Self>,
@@ -3097,16 +3114,25 @@ impl Root {
                 self.ack_channel(channel, message);
                 dismiss(self);
             }
-            Intent::OpenDm(user) => {
-                self.open_dm_in_overlay_chat(user, cx);
-                if self.overlay.locked {
-                    self.overlay_toggle_lock(cx);
-                }
-                dismiss(self);
-            }
+            // Module 847181 `onNotificationClick` with `hasChat`: `await D$` (DM_USER) first, then unlock and dismiss.
+            Intent::OpenDm(user) => self.open_dm_in_overlay_chat(user, id, cx),
             Intent::Unlock => self.overlay_toggle_lock(cx),
             Intent::Nothing => {}
         }
+    }
+
+    /// The rest of a Now Playing click once `D$` has opened the DM in the Chat widget, or found none to open (module
+    /// 847181): a locked overlay unlocks and the notification goes.
+    pub(in crate::ui) fn overlay_dm_click_done(&mut self, notice: u64, cx: &mut Context<Self>) {
+        if self.overlay.locked {
+            self.overlay_toggle_lock(cx);
+        }
+        let now = self.overlay_now();
+        self.overlay
+            .notices
+            .update_status(notice, notify::Status::Dismissed, now);
+        self.overlay_schedule_tick(cx);
+        cx.notify();
     }
 
     /// Brings the main application window to the front over the game (module 253400 `window.focus`), keeping the
