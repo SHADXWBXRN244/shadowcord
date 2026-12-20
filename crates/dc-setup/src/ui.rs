@@ -43,6 +43,7 @@ enum Page {
 enum Button {
     Change,
     Desktop,
+    DeepFilterNet,
     Install,
     Launch,
     Close,
@@ -66,6 +67,7 @@ struct App {
     /// The folder already holds an install of ours, so setup updates it.
     updating: bool,
     desktop: bool,
+    install_dfn: bool,
     webview_missing: bool,
     hover: Option<Button>,
     pressed: Option<Button>,
@@ -99,6 +101,7 @@ impl App {
             Page::Welcome => {
                 list.push((Button::Change, self.rect(404, 134, 488, 170)));
                 list.push((Button::Desktop, self.rect(32, 186, 320, 212)));
+                list.push((Button::DeepFilterNet, self.rect(32, 216, 488, 242)));
                 if self.webview_missing {
                     list.push((Button::Link, link));
                 }
@@ -217,6 +220,10 @@ impl App {
                 self.desktop = !self.desktop;
                 self.repaint();
             }
+            Button::DeepFilterNet => {
+                self.install_dfn = !self.install_dfn;
+                self.repaint();
+            }
             Button::Launch => {
                 winsys::launch(&self.dir.join("shadowcord.exe"), &self.dir);
                 unsafe {
@@ -278,10 +285,11 @@ impl App {
         plan.register |= self.desktop;
         let shared = self.shared.clone();
         let stub = self.stub.clone();
+        let install_dfn = self.install_dfn;
         let window = self.hwnd.0 as isize;
         std::thread::spawn(move || {
             let hwnd = HWND(window as *mut c_void);
-            let result = run_install(&archive, &stub, &plan, &shared, hwnd);
+            let result = run_install(&archive, &stub, &plan, install_dfn, &shared, hwnd);
             *shared.result.lock().unwrap() = Some(result.map_err(|error| format!("{error:#}")));
             unsafe {
                 let _ = PostMessageW(Some(hwnd), WM_FINISHED, WPARAM(0), LPARAM(0));
@@ -393,6 +401,20 @@ impl App {
                         label: "Create a desktop shortcut",
                         on: self.desktop,
                         face: self.face(Button::Desktop),
+                    },
+                );
+            }
+            if let Some(rect) = self.rect_of(Button::DeepFilterNet) {
+                draw::checkbox(
+                    hdc,
+                    fonts,
+                    colors,
+                    self.scale,
+                    &CheckView {
+                        rect,
+                        label: "Install DeepFilterNet neural noise suppression (~45 MB)",
+                        on: self.install_dfn,
+                        face: self.face(Button::DeepFilterNet),
                     },
                 );
             }
@@ -629,6 +651,7 @@ fn run_install(
     archive: &Archive,
     stub: &[u8],
     plan: &Plan,
+    install_dfn: bool,
     shared: &Shared,
     hwnd: HWND,
 ) -> anyhow::Result<()> {
@@ -639,7 +662,17 @@ fn run_install(
         unsafe {
             let _ = PostMessageW(Some(hwnd), WM_PROGRESS, WPARAM(0), LPARAM(0));
         }
-    })
+    })?;
+    if install_dfn {
+        shared.permille.store(960, Ordering::Relaxed);
+        *shared.status.lock().unwrap() = "Downloading DeepFilterNet...".to_owned();
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_PROGRESS, WPARAM(0), LPARAM(0));
+        }
+        // Optional module: never abort core app installation if download fails.
+        let _ = crate::dfn::download_optional_module();
+    }
+    Ok(())
 }
 
 /// Asks a running gravecord at `exe` to close; if it will not, tells the user and lets them retry or give up.
@@ -753,7 +786,9 @@ unsafe extern "system" fn window_proc(
                 } else if key == VK_RETURN.0 && !repeat {
                     // Enter presses the focused push button; on a checkbox, a link or nothing it presses the primary one.
                     let target = match app.focus {
-                        Some(Button::Desktop | Button::Link) | None => app.primary(),
+                        Some(Button::Desktop | Button::DeepFilterNet | Button::Link) | None => {
+                            app.primary()
+                        }
                         other => other,
                     };
                     if let Some(button) = target {
@@ -946,6 +981,7 @@ pub fn run(start: Start) -> i32 {
             let desktop = winsys::desktop_dir().ok();
             Plan::keeping(start.dir.clone(), old.as_ref(), desktop.as_deref()).desktop_shortcut
         },
+        install_dfn: false,
         dir: start.dir,
         // A screenshot never depends on what this machine has installed.
         webview_missing: match screenshot_page {

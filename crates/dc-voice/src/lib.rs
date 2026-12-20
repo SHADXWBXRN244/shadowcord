@@ -67,6 +67,10 @@ mod dereverb;
 pub const MAX_USER_GAIN: f32 = 501.187_2;
 
 pub mod devices;
+pub use dc_winaudio::dfn::{
+    DFN_DLL_NAME, dfn_delete_module, dfn_is_installed, dfn_module_dir, dfn_module_install_path,
+    dfn_module_path,
+};
 mod gate;
 pub mod input_watch;
 #[cfg(test)]

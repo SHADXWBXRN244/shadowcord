@@ -1684,6 +1684,139 @@ impl Root {
                             None
                         })
                         .into_any_element()
+                } else if *key == "voice_noise_suppression_setting" {
+                    let row = div()
+                        .flex()
+                        .gap(px(COLUMN_GAP))
+                        .child(
+                            label_block(label, *badge, description)
+                                .w(px(width - COLUMN_GAP - field.unwrap_or(0.))),
+                        )
+                        .child(select);
+                    let ru = crate::plugins::i18n::is_ru();
+                    let installed = dc_voice::dfn_is_installed();
+                    let status = self.dfn_module_status();
+                    let status_row = match status {
+                        super::voice::DfnUiState::Downloading => div()
+                            .text_size(px(12.))
+                            .text_color(color("--text-muted"))
+                            .child(if ru {
+                                "Загрузка DeepFilterNet..."
+                            } else {
+                                "Downloading DeepFilterNet..."
+                            })
+                            .into_any_element(),
+                        super::voice::DfnUiState::Error(err) => div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(color("--text-feedback-critical"))
+                                    .child(if ru {
+                                        format!("Ошибка модуля DeepFilterNet: {err}")
+                                    } else {
+                                        format!("DeepFilterNet module error: {err}")
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .id("dfn-module-retry")
+                                    .cursor_pointer()
+                                    .px(px(10.))
+                                    .py(px(4.))
+                                    .rounded(px(4.))
+                                    .bg(color("--button-secondary-background"))
+                                    .text_size(px(12.))
+                                    .text_color(color("--text-default"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.download_dfn_module(cx);
+                                    }))
+                                    .child(if ru { "Повторить" } else { "Retry" }),
+                            )
+                            .into_any_element(),
+                        super::voice::DfnUiState::Idle if installed => div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(color("--text-muted"))
+                                    .child(if ru {
+                                        "Модуль DeepFilterNet установлен"
+                                    } else {
+                                        "DeepFilterNet module installed"
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .id("dfn-module-remove")
+                                    .cursor_pointer()
+                                    .px(px(10.))
+                                    .py(px(4.))
+                                    .rounded(px(4.))
+                                    .bg(color("--button-secondary-background"))
+                                    .text_size(px(12.))
+                                    .text_color(color("--text-default"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.remove_dfn_module(cx);
+                                    }))
+                                    .child(if ru {
+                                        "Удалить модуль"
+                                    } else {
+                                        "Remove module"
+                                    }),
+                            )
+                            .into_any_element(),
+                        super::voice::DfnUiState::Idle => div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(color("--text-muted"))
+                                    .child(if ru {
+                                        "Модуль DeepFilterNet не установлен"
+                                    } else {
+                                        "DeepFilterNet module not installed"
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .id("dfn-module-download")
+                                    .cursor_pointer()
+                                    .px(px(10.))
+                                    .py(px(4.))
+                                    .rounded(px(4.))
+                                    .bg(color("--brand-500"))
+                                    .text_size(px(12.))
+                                    .text_color(color("--white"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.download_dfn_module(cx);
+                                    }))
+                                    .child(if ru {
+                                        "Скачать DeepFilterNet (~45 МБ)"
+                                    } else {
+                                        "Download DeepFilterNet (~45 MB)"
+                                    }),
+                            )
+                            .into_any_element(),
+                    };
+                    div()
+                        .min_h(px(48.))
+                        .py(px(8.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(row)
+                        .child(status_row)
+                        .into_any_element()
                 } else {
                     div()
                         .min_h(px(48.))

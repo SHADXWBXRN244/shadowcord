@@ -194,25 +194,19 @@ fn deepfilternet_against_input_level() {
                 .zip(&noise)
                 .map(|((m, c), n)| c * scale + (m - c) + if with_noise { n * scale } else { 0.0 })
                 .collect();
-            let params = df::tract::RuntimeParams::default_with_ch(1)
-                .with_atten_lim(tuning.atten_lim_db)
-                .with_thresholds(
-                    tuning.min_db_thresh,
-                    tuning.max_db_erb_thresh,
-                    tuning.max_db_df_thresh,
-                );
-            let mut model =
-                df::tract::DfTract::new(df::tract::DfParams::default(), &params).unwrap();
-            let delay =
-                (model.fft_size - model.hop_size + model.lookahead * model.hop_size) / BLOCK;
+            let mut model = dc_winaudio::dfn::DfnInstance::load_and_create(
+                tuning.atten_lim_db,
+                tuning.min_db_thresh,
+                tuning.max_db_erb_thresh,
+                tuning.max_db_df_thresh,
+            )
+            .unwrap();
+            let delay = model.delay() / BLOCK;
             let mut out = vec![0.0f32; mic.len()];
             let mut lsnr = Vec::new();
             let outputs = out.as_chunks_mut::<BLOCK>().0;
             for (input, output) in mic.as_chunks::<BLOCK>().0.iter().zip(outputs) {
-                let noisy = ndarray::ArrayView2::from_shape((1, BLOCK), &input[..]).unwrap();
-                let enhanced =
-                    ndarray::ArrayViewMut2::from_shape((1, BLOCK), &mut output[..]).unwrap();
-                lsnr.push(model.process(noisy, enhanced).unwrap());
+                lsnr.push(model.process(input, output).unwrap());
             }
             let blocks = mic.len() / BLOCK - delay;
             let clean_db: Vec<f64> = (0..blocks)

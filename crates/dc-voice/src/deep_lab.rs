@@ -1293,16 +1293,14 @@ fn report_drift_isolation() {
             0.0,
         ),
     ] {
-        let params = df::tract::RuntimeParams::default_with_ch(1)
-            .with_atten_lim(tuning.atten_lim_db)
-            .with_thresholds(
-                tuning.min_db_thresh,
-                tuning.max_db_erb_thresh,
-                tuning.max_db_df_thresh,
-            );
-        let mut model = df::tract::DfTract::new(df::tract::DfParams::default(), &params).unwrap();
-        let fresh = model.clone();
-        let delay = model.fft_size - model.hop_size + model.lookahead * model.hop_size;
+        let mut model = dc_winaudio::dfn::DfnInstance::load_and_create(
+            tuning.atten_lim_db,
+            tuning.min_db_thresh,
+            tuning.max_db_erb_thresh,
+            tuning.max_db_df_thresh,
+        )
+        .unwrap();
+        let delay = model.delay();
         let scale = 10f32.powf(input_gain_db / 20.0);
         let mut out = vec![0.0f32; hops * BLOCK];
         let mut lsnrs = vec![None; hops];
@@ -1321,21 +1319,18 @@ fn report_drift_isolation() {
                 match reset_mode {
                     ResetMode::Never => {}
                     ResetMode::NormOnlyInPause => {
-                        let nb_df = model.nb_df;
-                        model.df_states[0].init_norm_states(nb_df);
+                        model.reset();
                         since_reset = 0;
                     }
                     ResetMode::FullInPause => {
-                        model = fresh.clone();
+                        model.reset();
                         since_reset = 0;
                     }
                 }
             }
             let input: [f32; BLOCK] = std::array::from_fn(|i| block[i] * scale);
             let mut enhanced = [0.0f32; BLOCK];
-            let noisy = ndarray::ArrayView2::from_shape((1, BLOCK), &input[..]).unwrap();
-            let enh = ndarray::ArrayViewMut2::from_shape((1, BLOCK), &mut enhanced[..]).unwrap();
-            let lsnr = model.process(noisy, enh).unwrap();
+            let lsnr = model.process(&input, &mut enhanced).unwrap();
             lsnrs[h] = Some(lsnr);
             for (dst, &v) in out[h * BLOCK..(h + 1) * BLOCK].iter_mut().zip(&enhanced) {
                 *dst = v / scale;
@@ -1428,23 +1423,19 @@ fn report_timing() {
     let all_on = DeepTuning::CALL;
     for (sig_name, sig) in [("speech -26 / -50 room", &sc.mic), ("low noise pause", &silence)] {
         for (label, tuning) in [("current -10/30/20", call), ("all-on -15/35/35", all_on)] {
-            let params = df::tract::RuntimeParams::default_with_ch(1)
-                .with_atten_lim(tuning.atten_lim_db)
-                .with_thresholds(
-                    tuning.min_db_thresh,
-                    tuning.max_db_erb_thresh,
-                    tuning.max_db_df_thresh,
-                );
-            let mut model =
-                df::tract::DfTract::new(df::tract::DfParams::default(), &params).unwrap();
+            let mut model = dc_winaudio::dfn::DfnInstance::load_and_create(
+                tuning.atten_lim_db,
+                tuning.min_db_thresh,
+                tuning.max_db_erb_thresh,
+                tuning.max_db_df_thresh,
+            )
+            .unwrap();
             let mut times_us = Vec::with_capacity(sig.len() / FRAME);
             for frame in sig.as_chunks::<FRAME>().0 {
                 let started = std::time::Instant::now();
                 for block in frame.as_chunks::<BLOCK>().0 {
                     let mut out = [0.0f32; BLOCK];
-                    let noisy = ndarray::ArrayView2::from_shape((1, BLOCK), &block[..]).unwrap();
-                    let enh = ndarray::ArrayViewMut2::from_shape((1, BLOCK), &mut out[..]).unwrap();
-                    let _ = model.process(noisy, enh).unwrap();
+                    let _ = model.process(block, &mut out).unwrap();
                 }
                 times_us.push(started.elapsed().as_micros() as f64);
             }

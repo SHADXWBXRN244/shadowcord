@@ -116,6 +116,13 @@ jobs:
           Compress-Archive -Path (Join-Path $dist "shadowcord.exe"), (Join-Path $dist "app") -DestinationPath $zipOut -CompressionLevel Optimal
           Copy-Item (Join-Path $dist "shadowcord-setup.exe") (Join-Path $PWD "shadowcord-setup.exe") -Force
 
+          cargo build --release -p dc-dfn-module
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dfnDll = Join-Path $PWD "shadowcord-dfn.dll"
+          Copy-Item (Join-Path $PWD "target\release\dc_dfn_module.dll") $dfnDll -Force
+          $dfnHash = (Get-FileHash $dfnDll -Algorithm SHA256).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllText((Join-Path $PWD "shadowcord-dfn.dll.sha256"), "$dfnHash  shadowcord-dfn.dll`n", [System.Text.UTF8Encoding]::new($false))
+
           $setupFile = Get-Item (Join-Path $PWD "shadowcord-setup.exe")
           $setupHash = (Get-FileHash $setupFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           $releaseTag = $tag
@@ -187,3 +194,5 @@ jobs:
             shadowcord-setup.exe
             shadowcord-portable.zip
             update-feed.json
+            shadowcord-dfn.dll
+            shadowcord-dfn.dll.sha256

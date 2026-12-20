@@ -6,6 +6,7 @@
 //! `wasapi.rs` and `qos.rs` call into Windows.
 
 pub mod attenuation;
+pub mod dfn;
 #[cfg(windows)]
 mod endpoints;
 pub mod qos;

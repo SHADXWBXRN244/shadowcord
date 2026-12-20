@@ -1,0 +1,18 @@
+[package]
+name = "dc-dfn-module"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+deep_filter.workspace = true
+ndarray.workspace = true
+# Pin libDF's tract to the version it builds with.
+tract-core.workspace = true
+tract-hir.workspace = true
+tract-onnx.workspace = true
+tract-pulse.workspace = true

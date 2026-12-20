@@ -23,6 +23,86 @@ use std::time::{Duration, Instant};
 
 pub(super) const PROFILE: &str = "voice_input_profile_setting";
 pub(super) const SENSITIVITY: &str = "voice_input_sensitivity_field_set";
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::ui) enum DfnUiState {
+    Idle,
+    Downloading,
+    Error(String),
+}
+
+static DFN_UI_STATE: std::sync::Mutex<DfnUiState> = std::sync::Mutex::new(DfnUiState::Idle);
+
+async fn download_dfn_module_async() -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+
+    let dir = dc_voice::dfn_module_dir()
+        .ok_or_else(|| "LOCALAPPDATA is not set".to_owned())?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create modules dir: {e}"))?;
+    let dll_tmp = dir.join("shadowcord-dfn.dll.tmp");
+    let dll_dest = dir.join(dc_voice::DFN_DLL_NAME);
+    let client = dc_http::plain::client();
+
+    let bases = [
+        "https://github.com/SHADXWBXRN244/shadowcord/releases/latest/download",
+        "https://github.com/SHADXWBXRN244/shadowcord/releases/download/nightly",
+    ];
+    let mut last_err = String::from("release asset not found");
+    for base in bases {
+        let sha_url = format!("{base}/{}.sha256", dc_voice::DFN_DLL_NAME);
+        let dll_url = format!("{base}/{}", dc_voice::DFN_DLL_NAME);
+
+        let sha_resp = match client.get(&sha_url).send().await {
+            Ok(r) if r.status().is_success() => r,
+            Ok(r) => {
+                last_err = format!("HTTP {} for sha256", r.status());
+                continue;
+            }
+            Err(e) => {
+                last_err = e.to_string();
+                continue;
+            }
+        };
+        let sha_text = sha_resp.text().await.map_err(|e| e.to_string())?;
+        let Some(expected) = sha_text
+            .split_whitespace()
+            .next()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        else {
+            last_err = "invalid sha256 file".to_owned();
+            continue;
+        };
+
+        let dll_resp = match client.get(&dll_url).send().await {
+            Ok(r) if r.status().is_success() => r,
+            Ok(r) => {
+                last_err = format!("HTTP {} for module", r.status());
+                continue;
+            }
+            Err(e) => {
+                last_err = e.to_string();
+                continue;
+            }
+        };
+        let bytes = dll_resp.bytes().await.map_err(|e| e.to_string())?;
+        let digest = Sha256::digest(&bytes);
+        let mut actual = String::with_capacity(64);
+        for b in digest {
+            use std::fmt::Write;
+            let _ = write!(&mut actual, "{b:02x}");
+        }
+        if actual != expected {
+            last_err = "SHA-256 mismatch".to_owned();
+            continue;
+        }
+        std::fs::write(&dll_tmp, &bytes).map_err(|e| format!("write error: {e}"))?;
+        let _ = std::fs::remove_file(&dll_dest);
+        std::fs::rename(&dll_tmp, &dll_dest).map_err(|e| format!("rename error: {e}"))?;
+        return Ok(());
+    }
+    Err(last_err)
+}
+
 pub(super) const NOISE: &str = "voice_noise_suppression_setting";
 pub(super) const ECHO: &str = "voice_echo_cancellation_setting";
 /// `getArticleURL(VOICE_VIDEO_TROUBLESHOOTING)` with the page's own query (`oo` in module 158935).
@@ -1406,6 +1486,51 @@ impl Root {
     pub(in crate::ui) fn set_noise_suppression_index(&mut self, index: usize) {
         self.voice.stored.suppression = index.min(3);
         self.voice_commit();
+    }
+
+    pub(in crate::ui) fn dfn_module_status(&self) -> DfnUiState {
+        DFN_UI_STATE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub(in crate::ui) fn download_dfn_module(&mut self, cx: &mut Context<Self>) {
+        {
+            let mut st = DFN_UI_STATE.lock().unwrap_or_else(|e| e.into_inner());
+            if matches!(*st, DfnUiState::Downloading) {
+                return;
+            }
+            *st = DfnUiState::Downloading;
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = crate::net::spawn(download_dfn_module_async()).await;
+            let next = match result {
+                Ok(Ok(())) => DfnUiState::Idle,
+                Ok(Err(msg)) => DfnUiState::Error(msg),
+                Err(err) => DfnUiState::Error(err.to_string()),
+            };
+            *DFN_UI_STATE.lock().unwrap_or_else(|e| e.into_inner()) = next;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
+    pub(in crate::ui) fn remove_dfn_module(&mut self, cx: &mut Context<Self>) {
+        // Switch away from DeepFilterNet first so the worker drops and frees the DLL before removal.
+        if self.voice.stored.suppression == 0 {
+            self.voice.stored.suppression = 1;
+            self.voice_commit();
+        }
+        let res = dc_voice::dfn_delete_module();
+        let mut st = DFN_UI_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        *st = match res {
+            Ok(()) => DfnUiState::Idle,
+            Err(err) => DfnUiState::Error(err.to_string()),
+        };
+        drop(st);
+        cx.notify();
     }
 
     pub(in crate::ui) fn voice_mic_testing(&self) -> bool {

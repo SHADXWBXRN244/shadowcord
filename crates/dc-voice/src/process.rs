@@ -221,8 +221,9 @@ enum ToDeep {
 /// for every late frame (to the microphone, level-matched) swapped between suppressed and unsuppressed audio dozens
 /// of times a minute on a busy machine: abrupt level changes, and noise let through at full level.
 struct Deep {
-    send: mpsc::SyncSender<ToDeep>,
+    send: Option<mpsc::SyncSender<ToDeep>>,
     receive: mpsc::Receiver<(u64, Frame, u32, [f32; 2])>,
+    worker: Option<std::thread::JoinHandle<()>>,
     ready: Arc<AtomicBool>,
     failed: Arc<AtomicBool>,
     sequence: u64,
@@ -600,38 +601,28 @@ impl Deep {
         let thread_delay = delay.clone();
         #[cfg(test)]
         let stall = DEEP_STALL.with(std::cell::Cell::get);
-        std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("dc-voice-denoise".into())
             .spawn(move || {
                 // The worker waits on this thread every frame: it gets the worker's MMCSS "Pro Audio" class, or a
                 // screen share's encoder and renderer at normal priority push it past its deadline.
                 let _audio_priority = dc_media::throttle::AudioPriority::acquire();
                 let tuning = deep_tuning();
-                // Retain some of a consonant even if the model classifies it as noise.
-                let params = df::tract::RuntimeParams::default_with_ch(1)
-                    .with_atten_lim(tuning.atten_lim_db)
-                    .with_thresholds(
-                        tuning.min_db_thresh,
-                        tuning.max_db_erb_thresh,
-                        tuning.max_db_df_thresh,
-                    );
-                // The bundled DeepFilterNet 3 model (`default-model`); a bad archive panics here, which drops the
-                // channels and leaves the standard suppressor in its place.
-                let mut model =
-                    match df::tract::DfTract::new(df::tract::DfParams::default(), &params) {
-                        Ok(model) => model,
-                        Err(error) => {
-                            warn!("DeepFilterNet could not load: {error}");
-                            thread_failed.store(true, Ordering::Release);
-                            return;
-                        }
-                    };
-                let model_delay = model.fft_size.saturating_sub(model.hop_size)
-                    + model.lookahead * model.hop_size;
+                let mut model = match dc_winaudio::dfn::DfnInstance::load_and_create(
+                    tuning.atten_lim_db,
+                    tuning.min_db_thresh,
+                    tuning.max_db_erb_thresh,
+                    tuning.max_db_df_thresh,
+                ) {
+                    Ok(model) => model,
+                    Err(error) => {
+                        warn!("DeepFilterNet module unavailable: {error}");
+                        thread_failed.store(true, Ordering::Release);
+                        return;
+                    }
+                };
+                let model_delay = model.delay();
                 thread_delay.store(model_delay as u32, Ordering::Release);
-                // Keep a clean clone (tract shares immutable weights via `Arc`) and skip redundant resets before any
-                // frame has mutated the recurrent state.
-                let fresh = model.clone();
                 let mut dirty = false;
                 thread_ready.store(true, Ordering::Release);
                 // The worker dropping its end ends the thread.
@@ -639,7 +630,7 @@ impl Deep {
                     match message {
                         ToDeep::Reset => {
                             if dirty {
-                                model = fresh.clone();
+                                model.reset();
                                 dirty = false;
                             }
                         }
@@ -655,22 +646,15 @@ impl Deep {
                                 lsnrs.iter_mut().zip(frame.as_chunks_mut::<BLOCK>().0)
                             {
                                 let mut output = [0.0; BLOCK];
-                                let noisy = ndarray::ArrayView2::from_shape((1, BLOCK), &*block);
-                                let enhanced =
-                                    ndarray::ArrayViewMut2::from_shape((1, BLOCK), &mut output[..]);
-                                if let (Ok(noisy), Ok(enhanced)) = (noisy, enhanced) {
-                                    match model.process(noisy, enhanced) {
-                                        Ok(lsnr) => {
-                                            *slot = lsnr;
-                                            let stage = tuning.stage(lsnr) as usize;
-                                            DEEP_STAGE_HOPS[stage].fetch_add(1, Ordering::Relaxed);
-                                            block.copy_from_slice(&output);
-                                        }
-                                        Err(error) => {
-                                            debug!(
-                                                "DeepFilterNet could not process a block: {error}"
-                                            )
-                                        }
+                                match model.process(block, &mut output) {
+                                    Ok(lsnr) => {
+                                        *slot = lsnr;
+                                        let stage = tuning.stage(lsnr) as usize;
+                                        DEEP_STAGE_HOPS[stage].fetch_add(1, Ordering::Relaxed);
+                                        block.copy_from_slice(&output);
+                                    }
+                                    Err(()) => {
+                                        debug!("DeepFilterNet could not process a block");
                                     }
                                 }
                             }
@@ -682,11 +666,14 @@ impl Deep {
                         }
                     }
                 }
+                // `model` (and the loaded DLL handle) is dropped strictly on this worker thread.
+                drop(model);
             })
             .ok()?;
         Some(Self {
-            send,
+            send: Some(send),
             receive,
+            worker: Some(worker),
             ready,
             failed,
             sequence: 0,
@@ -876,14 +863,13 @@ impl Deep {
     }
 
     fn enhance(&mut self, captured: Frame) -> Option<Frame> {
+        let send = self.send.as_ref()?;
         if self.reset_pending {
-            self.send.try_send(ToDeep::Reset).ok()?;
+            send.try_send(ToDeep::Reset).ok()?;
             self.reset_pending = false;
         }
         self.sequence += 1;
-        self.send
-            .try_send(ToDeep::Frame(self.sequence, captured))
-            .ok()?;
+        send.try_send(ToDeep::Frame(self.sequence, captured)).ok()?;
         let deadline = Instant::now() + DEEP_WAIT;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -916,6 +902,17 @@ impl Deep {
         self.reset_pending = true;
         if !matches!(self.state, DeepState::Held { .. }) {
             self.state = DeepState::Warming { left: WARM_FRAMES };
+        }
+    }
+}
+
+impl Drop for Deep {
+    fn drop(&mut self) {
+        // Closing `send` wakes the worker thread so it drops `DfnInstance` and calls
+        // `FreeLibrary` before this `Drop` returns.
+        self.send.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
         }
     }
 }

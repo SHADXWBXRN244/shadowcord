@@ -4,6 +4,8 @@
 
 pub mod app_id;
 #[cfg(windows)]
+mod dfn;
+#[cfg(windows)]
 mod dialog;
 #[cfg(windows)]
 mod draw;
