@@ -1046,7 +1046,9 @@ impl Root {
             self.overlay.window = None;
             self.overlay.hwnd = None;
             self.overlay.capture_excluded = None;
-            self.overlay.shown = None;
+            if self.overlay.shown.take().is_some() {
+                self.kb_sync_hooks();
+            }
             self.overlay.video_keys.borrow_mut().clear();
             return None;
         }
@@ -1306,7 +1308,7 @@ impl Root {
             super::memory_release::set_overlay_window(None);
             self.overlay.hwnd = None;
             self.overlay.capture_excluded = None;
-            self.overlay.shown = None;
+            let was_shown = self.overlay.shown.take().is_some();
             self.overlay.through = None;
             self.overlay.video_keys.borrow_mut().clear();
             super::lottie_icon::release_overlay_wave(cx);
@@ -1315,6 +1317,9 @@ impl Root {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             });
             tracing::info!("overlay switched off: its window is closed");
+            if was_shown {
+                self.kb_sync_hooks();
+            }
         }
     }
 
@@ -1413,6 +1418,7 @@ impl Root {
                 );
                 if first {
                     self.overlay_mounted(cx);
+                    self.kb_sync_hooks();
                 }
                 cx.notify();
             }
@@ -1441,6 +1447,7 @@ impl Root {
                         Self::overlay_window_op(cx, move || dc_overlay::platform::hide(hwnd));
                     }
                     tracing::info!("overlay hidden: {}", self.overlay_hidden_reason());
+                    self.kb_sync_hooks();
                     self.overlay_schedule_tick(cx);
                     cx.notify();
                 }
