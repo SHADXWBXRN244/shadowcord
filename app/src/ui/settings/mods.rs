@@ -700,7 +700,8 @@ impl Root {
                     } else {
                         "Soft target: when exceeded, Shadowcord automatically evicts background caches and inactive images without affecting the current chat or voice call."
                     }))
-                    .child(presets),
+                    .child(presets)
+                    .into_any_element(),
             );
         }
         sections.push(divider());

@@ -444,6 +444,12 @@ mod guard {
 
     /// Literals that read like a message but are not shown as written, with why: (file, text, reason).
     pub(super) const ALLOWED: &[(&str, &str, &str)] = &[
+        ("ui/settings/keybinds.rs", "Messages", "section lookup key, translated by tr_kb"),
+        ("ui/settings/keybinds.rs", "Navigation", "section lookup key, translated by tr_kb"),
+        ("ui/settings/keybinds.rs", "Chat", "section lookup key, translated by tr_kb"),
+        ("ui/settings/keybinds.rs", "Voice and Video", "section lookup key, translated by tr_kb"),
+        ("ui/settings/keybinds.rs", "Miscellaneous", "section lookup key, translated by tr_kb"),
+        ("ui/settings/render.rs", "Retry", "EN branch of inline EN/RU ternary"),
         // The System page's General rows sit in the `system_general!` macro, which the guard does not read as an item;
         // the page draws their labels through `tr` like every other row.
         (

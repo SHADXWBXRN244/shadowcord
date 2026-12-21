@@ -598,6 +598,8 @@ mod tests {
         let base = scratch("keep-default");
         let desktop = base.join("Desktop");
         std::fs::create_dir_all(&desktop).unwrap();
+        let desktop_link = desktop.join("Shadowcord.lnk");
+        std::fs::write(&desktop_link, b"lnk").unwrap();
         let start = base
             .join("Start Menu")
             .join("Programs")
@@ -606,7 +608,7 @@ mod tests {
             &["shadowcord"],
             &[
                 start.to_str().unwrap(),
-                desktop.join("Shadowcord.lnk").to_str().unwrap(),
+                desktop_link.to_str().unwrap(),
             ],
         );
         // Exactly what `updater::setup_args` passes.
@@ -631,10 +633,12 @@ mod tests {
         let base = scratch("keep-custom");
         let desktop = base.join("Desktop");
         std::fs::create_dir_all(&desktop).unwrap();
+        let desktop_link = desktop.join("shadowcord uptest.lnk");
+        std::fs::write(&desktop_link, b"lnk").unwrap();
         let old = record(
             &["shadowcord-uptest"],
             &[
-                desktop.join("shadowcord uptest.lnk").to_str().unwrap(),
+                desktop_link.to_str().unwrap(),
                 base.join("Programs")
                     .join("shadowcord uptest.lnk")
                     .to_str()
