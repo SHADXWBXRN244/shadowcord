@@ -1721,14 +1721,13 @@ pub fn backdrop_image(
         0
     };
     let blur_key = (bg.blur_px * 10.0).round() as i32;
-    let transform_key = format!(
-        "f{:?}:r{}:z{}:x{}:y{}:a{}",
+    let base_transform_key = format!(
+        "f{:?}:r{}:z{}:x{}:y{}",
         transform.fit,
         transform.rotation_deg,
         transform.zoom_percent,
         transform.offset_x,
         transform.offset_y,
-        aspect_key
     );
     let file_path = bg
         .image_url
@@ -1736,13 +1735,18 @@ pub fn backdrop_image(
         .and_then(|url| url.strip_prefix("file://"))
         .map(str::to_owned);
     let is_preview = target_w > 1.0 && target_w <= 640.0 && target_h > 1.0 && target_h <= 360.0;
-    let cache_key = if let Some(ref fp) = file_path {
-        format!("file:{fp}:b{blur_key}:{transform_key}")
+    let base_key = if let Some(ref fp) = file_path {
+        format!("file:{fp}:b{blur_key}:{base_transform_key}")
     } else if let Some(ref url) = bg.image_url {
-        format!("img:{url}:b{blur_key}:{transform_key}")
+        format!("img:{url}:b{blur_key}:{base_transform_key}")
     } else {
         let grad = bg.gradient.as_ref()?;
         format!("grad:{:.1}:{:?}", grad.angle_deg, grad.stops)
+    };
+    let cache_key = if bg.image_url.is_some() {
+        format!("{base_key}:a{aspect_key}")
+    } else {
+        base_key.clone()
     };
 
     let read_file_stamp = |fp: &str| -> (u64, u64) {
@@ -1757,7 +1761,19 @@ pub fn backdrop_image(
         (len, stamp)
     };
 
-    if let Some(pos) = rt.backdrop_cache.iter().position(|c| c.key == cache_key) {
+    // For Settings previews, reuse an already-decoded full backdrop for the same
+    // image/blur/transform even if its aspect key differs slightly from the preview box.
+    // This prevents frame-by-frame cache thrashing and GPU atlas leaks.
+    let hit_pos = rt.backdrop_cache.iter().position(|c| c.key == cache_key).or_else(|| {
+        if is_preview {
+            rt.backdrop_cache
+                .iter()
+                .position(|c| !c.is_preview && c.key.starts_with(&base_key))
+        } else {
+            None
+        }
+    });
+    if let Some(pos) = hit_pos {
         let now = Instant::now();
         let valid = if !is_preview && rt.backdrop_cache[pos].is_preview {
             false
@@ -1807,11 +1823,9 @@ pub fn backdrop_image(
         build_gradient_render_image::<256>(grad)?
     };
 
-    // Keep only the single active backdrop texture to avoid retaining duplicate
-    // multi-megabyte full-screen RGBA buffers across window resizes or previews.
-    while !rt.backdrop_cache.is_empty() {
-        rt.backdrop_cache.remove(0);
-    }
+    // Keep at most one entry per slot (full vs preview) so a tiny Settings preview
+    // can never evict the main window's full backdrop texture on every frame.
+    rt.backdrop_cache.retain(|entry| entry.is_preview != is_preview);
     rt.backdrop_cache.push(BackdropCache {
         key: cache_key,
         file_stamp: current_file_stamp,
