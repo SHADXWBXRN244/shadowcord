@@ -3057,6 +3057,7 @@ impl Stores {
                 for presence in friends.into_iter().flatten() {
                     self.set_presence(presence);
                 }
+                self.hydrate_guild_members(data);
             }
             "PRESENCE_UPDATE" => self.set_presence(data),
             "GUILD_MEMBERS_CHUNK" => {
@@ -4591,6 +4592,7 @@ impl Stores {
                 self.my_members_by_guild.insert(guild_id, member);
             }
         }
+        self.hydrate_guild_members(data);
         self.voice_states = data["guilds"]
             .as_array()
             .into_iter()
@@ -5142,6 +5144,59 @@ impl Stores {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(channel);
         self.typing.get(&channel).into_iter().flatten()
+    }
+
+    /// Hydrates guild members from `guilds[i].members`, `merged_members[i]`, and
+    /// `activity_instances[].participants[].member` (`225123` / `696451`), resolving `user_id`
+    /// entries against `self.users` and `self.current_user`.
+    fn hydrate_guild_members(&mut self, data: &Value) {
+        let Some(guilds) = data["guilds"].as_array() else {
+            return;
+        };
+        let merged = data["merged_members"].as_array();
+        for (index, guild) in guilds.iter().enumerate() {
+            let Some(guild_id) = id(&guild["id"]) else {
+                continue;
+            };
+            for member in guild["members"].as_array().into_iter().flatten() {
+                self.hydrate_guild_member(guild_id, member);
+            }
+            if let Some(entries) = merged
+                .and_then(|list| list.get(index))
+                .and_then(Value::as_array)
+            {
+                for member in entries {
+                    self.hydrate_guild_member(guild_id, member);
+                }
+            }
+            for instance in guild["activity_instances"].as_array().into_iter().flatten() {
+                for participant in instance["participants"].as_array().into_iter().flatten() {
+                    let member = &participant["member"];
+                    if member.is_object() {
+                        self.hydrate_guild_member(guild_id, member);
+                    }
+                }
+            }
+        }
+    }
+
+    fn hydrate_guild_member(&mut self, guild_id: Id, member: &Value) {
+        if member["user"].is_object() {
+            self.members.apply_member(guild_id, member, None);
+            self.merge_member_user(Some(guild_id), &member["user"]);
+            return;
+        }
+        let Some(uid) = id(&member["user_id"]) else {
+            return;
+        };
+        let resolved = self
+            .users
+            .get(&uid)
+            .cloned()
+            .or_else(|| self.current_user.as_ref().filter(|me| me.id == uid).cloned());
+        if let Some(user) = resolved {
+            self.members.apply_member_with_user(guild_id, member, user);
+        }
     }
 
     /// Member dispatch has already parsed this event. Share identical
@@ -9947,5 +10002,101 @@ mod tests {
             &json!({"id": "1", "unavailable": true, "geo_restricted": true, "name": "Far"}),
         );
         assert!(stores.folders.folder(5).is_none());
+    }
+
+    /// Modules `225123` + `696451`: `READY` and `READY_SUPPLEMENTAL` `merged_members` hydrate
+    /// against `READY.users` into `GuildMembers`, along with embedded `guilds[].members` and
+    /// `activity_instances[].participants[].member`.
+    #[test]
+    fn ready_and_supplemental_hydrate_merged_guild_members() {
+        let mut stores = Stores::default();
+        stores.dispatch(
+            "READY",
+            &json!({
+                "user": { "id": "10", "username": "me", "discriminator": "0" },
+                "users": [
+                    { "id": "20", "username": "alpha_member", "global_name": "Alpha", "discriminator": "0" },
+                    { "id": "30", "username": "supp_member", "global_name": "Supp", "discriminator": "0" }
+                ],
+                "guilds": [
+                    { "id": "100", "properties": { "name": "Guild One" }, "channels": [] }
+                ],
+                "merged_members": [
+                    [
+                        { "user_id": "10", "roles": ["1"] },
+                        { "user_id": "20", "nick": "ServerAlpha", "roles": ["2"] }
+                    ]
+                ]
+            }),
+        );
+
+        let alpha = stores
+            .members
+            .get(100, 20)
+            .expect("READY merged_members should hydrate non-self guild member");
+        assert_eq!(alpha.user.username, "alpha_member");
+        assert_eq!(alpha.nick.as_deref(), Some("ServerAlpha"));
+        assert_eq!(alpha.roles, vec![2]);
+
+        let me = stores
+            .members
+            .get(100, 10)
+            .expect("READY merged_members should hydrate current_user member");
+        assert_eq!(me.user.username, "me");
+
+        assert!(stores.members.get(100, 30).is_none());
+
+        stores.dispatch(
+            "READY_SUPPLEMENTAL",
+            &json!({
+                "guilds": [
+                    {
+                        "id": "100",
+                        "voice_states": [],
+                        "activity_instances": [
+                            {
+                                "participants": [
+                                    {
+                                        "member": {
+                                            "user": {
+                                                "id": "40",
+                                                "username": "activity_member",
+                                                "discriminator": "0"
+                                            },
+                                            "nick": "Player40",
+                                            "roles": []
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ],
+                "merged_members": [
+                    [
+                        { "user_id": "30", "nick": "SuppNick", "roles": ["3"] }
+                    ]
+                ]
+            }),
+        );
+
+        let supp = stores
+            .members
+            .get(100, 30)
+            .expect("READY_SUPPLEMENTAL merged_members should hydrate against READY.users");
+        assert_eq!(supp.user.username, "supp_member");
+        assert_eq!(supp.nick.as_deref(), Some("SuppNick"));
+        assert_eq!(supp.roles, vec![3]);
+
+        let activity = stores
+            .members
+            .get(100, 40)
+            .expect("READY_SUPPLEMENTAL activity_instances participant member should hydrate");
+        assert_eq!(activity.user.username, "activity_member");
+        assert_eq!(activity.nick.as_deref(), Some("Player40"));
+        assert_eq!(
+            stores.users.get(&40).map(|u| u.username.as_str()),
+            Some("activity_member")
+        );
     }
 }

@@ -1783,6 +1783,8 @@ pub struct Root {
     row_keys: Vec<Option<RowKey>>,
     row_heights: HashMap<RowKey, Pixels>,
     row_heights_epoch: Option<RowHeightEpoch>,
+    /// True while `with_side_rows` temporarily swaps `self.channel` to render a thread panel or popped-out chat.
+    side_view_rendering: Cell<bool>,
     list: ListState,
     /// Desktop notifications waiting for their icon (`notifications::ICON_PREFIX`), with the icon's file name.
     notify_icons: std::collections::HashMap<String, (crate::notifications::Notice, String)>,
@@ -2288,6 +2290,8 @@ pub struct Root {
     /// Kick, Ban, Timeout and Remove Timeout of a member's menu.
     member_action: Option<member_actions::Dialog>,
     quick_switcher: Option<quickswitcher::QuickSwitcher>,
+    /// Quick Switcher Op 8 member-search dedupe cache (`695184`: 60s TTL, cleared on `READY`).
+    switcher_member_searches: HashMap<(Option<Id>, String), Instant>,
     activity_shelf: Option<activity_shelf::ActivityShelf>,
     activities: activity_launch::Activities,
     notify_open: bool,
@@ -2816,6 +2820,7 @@ impl Root {
             row_keys: Vec::new(),
             row_heights: HashMap::new(),
             row_heights_epoch: None,
+            side_view_rendering: Cell::new(false),
             list: ListState::new(0, ListAlignment::Bottom, px(1000.)),
             notify_icons: Default::default(),
             composer,
@@ -3133,6 +3138,7 @@ impl Root {
             group_transfer_owner: None,
             member_action: None,
             quick_switcher: None,
+            switcher_member_searches: HashMap::new(),
             activity_shelf: None,
             activities: Default::default(),
             notify_open: false,
@@ -4081,6 +4087,7 @@ impl Root {
                 self.spotify_loading_changed();
                 if name == "READY" {
                     self.blocked_in_voice.reset();
+                    self.switcher_member_searches.clear();
                     self.keep_start_member_presences();
                 }
                 if let Some((guild, user, old)) = voice_mover {
@@ -4330,8 +4337,23 @@ impl Root {
                 }
                 if name == "GUILD_MEMBERS_CHUNK" {
                     self.refresh_autocomplete(true, cx);
+                    self.refresh_quick_switcher();
                     self.request_role_popout_images();
                     self.request_private_access_avatars();
+                } else if self.quick_switcher.is_some()
+                    && matches!(
+                        name.as_str(),
+                        "READY"
+                            | "READY_SUPPLEMENTAL"
+                            | "GUILD_CREATE"
+                            | "GUILD_MEMBER_ADD"
+                            | "GUILD_MEMBER_UPDATE"
+                            | "GUILD_MEMBER_LIST_UPDATE"
+                            | "PASSIVE_UPDATE_V1"
+                            | "PASSIVE_UPDATE_V2"
+                    )
+                {
+                    self.refresh_quick_switcher();
                 }
                 self.soundboard_dispatch(&name, &data, cx);
                 match name.as_str() {
@@ -5963,6 +5985,9 @@ impl Root {
                 }
                 if frecency {
                     self.request_quick_reaction_images();
+                    if self.slash.list.is_some() {
+                        self.refresh_autocomplete(true, cx);
+                    }
                 }
                 cx.notify();
             }
@@ -8500,6 +8525,23 @@ impl Root {
                 count: *count,
             }),
         }
+    }
+
+    pub(in crate::ui) fn active_translation_channels(&self) -> Option<[Option<Id>; 3]> {
+        if self.side_view_rendering.get() {
+            return None;
+        }
+        Some([
+            self.channel,
+            self.thread_side.as_ref().map(|view| view.channel),
+            self.popout_chat.as_ref().map(|view| view.channel),
+        ])
+    }
+
+    pub(in crate::ui) fn invalidate_message_row_height(&mut self, id: Id) {
+        self.row_heights.remove(&RowKey::Message { id, head: true });
+        self.row_heights
+            .remove(&RowKey::Message { id, head: false });
     }
 
     fn snapshot_row_heights(&mut self) {
@@ -18518,16 +18560,17 @@ impl Root {
                         cx.notify();
                     })))
                 }
-                // Not in the pinned client: Translate+ (`plugin_hooks/translate_plus.rs`).
+                // Not in the pinned client: Translate+ / Translate (`plugin_hooks/translate_plus.rs`, `translate.rs`).
                 Button::Translate => {
+                    let channel = message.channel_id;
                     let content = message.content.clone();
                     bar.child(tipped(cx).on_click(cx.listener(move |this, _, _, cx| {
                         this.tip = None;
                         if super::ui::plugin_hooks::translate_plus(&content) {
-                            this.translate_plus_start(id, content.clone());
+                            this.translate_plus_start(channel, id, content.clone());
                         }
                         if super::ui::plugin_hooks::translate::offers_translate(&content) {
-                            this.translate_start_message(id, content.clone());
+                            this.translate_start_message(channel, id, content.clone());
                         }
                         cx.notify();
                     })))
@@ -19876,7 +19919,9 @@ impl Root {
                                     })
                                     .child(tool("attach", cx).on_click(cx.listener(
                                         |this, _, _, cx| {
-                                            if plugin_hooks::better_upload_button() {
+                                            if plugin_hooks::better_upload_button()
+                                                && this.can_pick_files()
+                                            {
                                                 this.pick_files(cx);
                                             } else {
                                                 this.toggle_plus_menu(cx);

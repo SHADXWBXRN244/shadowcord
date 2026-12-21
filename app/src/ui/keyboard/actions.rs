@@ -262,7 +262,7 @@ impl Root {
             Action::JumpToFirstUnread => self.jump_to_first_unread(),
             Action::CreateGuild => self.open_add_server(window, cx),
             Action::UploadFile => {
-                if self.composer_reachable() {
+                if self.composer_reachable() && self.can_pick_files() {
                     self.pick_files(cx);
                 }
             }

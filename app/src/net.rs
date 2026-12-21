@@ -514,6 +514,7 @@ pub enum Request {
         source: String,
         target: String,
         text: String,
+        automatic: bool,
     },
     /// Not in the pinned client: GifProviderSwitcher's GIF calls to Tenor or Giphy (no authorization), their answer
     /// in the shape of Discord's own (`plugins::gif_provider`) under `key` as `Update::Fetched` (`null` on failure).
@@ -5246,9 +5247,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                 shavian,
             } => {
                 tokio::spawn(async move {
-                    let body = translate_plus(&client, text, &target, toki, sitelen, shavian)
-                        .await
-                        .unwrap_or(Value::Null);
+                    let body = translate_plus(text, &target, toki, sitelen, shavian).await;
                     let _ = updates.send(Update::Fetched { key, body });
                 });
             }
@@ -5259,11 +5258,11 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                 source,
                 target,
                 text,
+                automatic,
             } => {
                 tokio::spawn(async move {
-                    let body = translate_ext(&client, service, &secret, &source, &target, &text)
-                        .await
-                        .unwrap_or(Value::Null);
+                    let body =
+                        translate_ext(service, &secret, &source, &target, &text, automatic).await;
                     let _ = updates.send(Update::Fetched { key, body });
                 });
             }
@@ -6729,85 +6728,289 @@ async fn clone_sticker(
     }
 }
 
+struct TranslatePlusCall<'a> {
+    text: String,
+    target: &'a str,
+    toki: bool,
+    sitelen: bool,
+    shavian: bool,
+}
+
 /// Not in the pinned client: Translate+'s `translate` (`plugins::translate_plus`). The dictionaries are kept once
 /// fetched (the original fetches them again each time).
 async fn translate_plus(
-    client: &Client,
     text: String,
     target: &str,
     toki: bool,
     sitelen: bool,
     shavian: bool,
-) -> Option<Value> {
+) -> Value {
+    translate_plus_at(
+        TranslatePlusCall {
+            text,
+            target,
+            toki,
+            sitelen,
+            shavian,
+        },
+        None,
+        TranslateRateLimiter::global(),
+    )
+    .await
+}
+
+async fn translate_plus_at(
+    call: TranslatePlusCall<'_>,
+    test_origin: Option<&str>,
+    limiter: &TranslateRateLimiter,
+) -> Value {
+    let TranslatePlusCall {
+        text,
+        target,
+        toki,
+        sitelen,
+        shavian,
+    } = call;
+    use crate::plugins::translate_ext::TranslateProvider;
     use crate::plugins::translate_plus::{self as tp, Route};
     static DICTIONARIES: std::sync::Mutex<Vec<(&'static str, Value)>> =
         std::sync::Mutex::new(Vec::new());
+    let target = target.trim();
+    let target = if target.is_empty() { "en" } else { target };
+
     let dictionary = |url: &'static str| async move {
-        let kept = DICTIONARIES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .find(|(at, _)| *at == url)
-            .map(|(_, value)| value.clone());
-        if let Some(kept) = kept {
-            return Some(kept);
+        if test_origin.is_none() {
+            let kept = DICTIONARIES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .find(|(at, _)| *at == url)
+                .map(|(_, value)| value.clone());
+            if let Some(kept) = kept {
+                return Ok(kept);
+            }
         }
-        let bytes = client.fetch_public(url).await.ok()?;
-        let value: Value = serde_json::from_slice(&bytes).ok()?;
-        DICTIONARIES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push((url, value.clone()));
-        Some(value)
+        let target_url = translate_target_url(url, test_origin);
+        let Ok(resp) = dc_http::plain::client()
+            .get(&target_url)
+            .timeout(TRANSLATE_REQUEST_TIMEOUT)
+            .send()
+            .await
+        else {
+            return Err(translate_error_value(
+                TranslateProvider::Dictionary,
+                0,
+                "network",
+                None,
+                false,
+            ));
+        };
+        let status = resp.status().as_u16();
+        if !resp.status().is_success() {
+            return Err(classify_translate_http_error(
+                TranslateProvider::Dictionary,
+                status,
+                resp.headers(),
+                limiter,
+            ));
+        }
+        let Ok(bytes) = resp.bytes().await else {
+            return Err(translate_error_value(
+                TranslateProvider::Dictionary,
+                status,
+                "network",
+                None,
+                false,
+            ));
+        };
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+            return Err(translate_error_value(
+                TranslateProvider::Dictionary,
+                status,
+                "invalid_response",
+                None,
+                false,
+            ));
+        };
+        limiter.clear_cooldown(TranslateProvider::Dictionary);
+        if test_origin.is_none() {
+            DICTIONARIES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((url, value.clone()));
+        }
+        Ok(value)
     };
-    // `google`: an empty text stays empty, a failure is the original's notice.
+
     let google = |text: String| async move {
-        if text.is_empty() {
-            return (String::new(), String::new());
+        if text.trim().is_empty() {
+            return Err(translate_error_value(
+                TranslateProvider::Google,
+                0,
+                "empty_translation",
+                None,
+                false,
+            ));
         }
-        match client.fetch_public(&tp::google_url(target, &text)).await {
-            Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                Ok(body) => tp::google_answer(&body),
-                Err(_) => ("en".to_owned(), tp::FAILED.to_owned()),
-            },
-            Err(_) => ("en".to_owned(), tp::FAILED.to_owned()),
+        let target_url = translate_target_url(&tp::google_url(target, &text), test_origin);
+        let Ok(resp) = dc_http::plain::client()
+            .get(&target_url)
+            .timeout(TRANSLATE_REQUEST_TIMEOUT)
+            .send()
+            .await
+        else {
+            return Err(translate_error_value(
+                TranslateProvider::Google,
+                0,
+                "network",
+                None,
+                false,
+            ));
+        };
+        let status = resp.status().as_u16();
+        if !resp.status().is_success() {
+            return Err(classify_translate_http_error(
+                TranslateProvider::Google,
+                status,
+                resp.headers(),
+                limiter,
+            ));
+        }
+        let Ok(bytes) = resp.bytes().await else {
+            return Err(translate_error_value(
+                TranslateProvider::Google,
+                status,
+                "network",
+                None,
+                false,
+            ));
+        };
+        let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+            return Err(translate_error_value(
+                TranslateProvider::Google,
+                status,
+                "invalid_response",
+                None,
+                false,
+            ));
+        };
+        match tp::parse_google_answer(&body) {
+            Ok((src, out)) => {
+                limiter.clear_cooldown(TranslateProvider::Google);
+                Ok((src, out))
+            }
+            Err(reason) => Err(translate_error_value(
+                TranslateProvider::Google,
+                status,
+                reason,
+                None,
+                false,
+            )),
         }
     };
-    let (src, out) = match tp::route(&text, toki, sitelen, shavian) {
+
+    match tp::route(&text, toki, sitelen, shavian) {
         Route::Toki { sitelen } => {
             let text = if sitelen {
-                tp::translate_sitelen(&text, &dictionary(tp::SITELEN_URL).await?)
+                let dict = match dictionary(tp::SITELEN_URL).await {
+                    Ok(dict) => dict,
+                    Err(err) => return err,
+                };
+                tp::translate_sitelen(&text, &dict)
             } else {
                 text
             };
-            let bytes = client
-                .post_public_json(
-                    tp::TOKI_URL,
-                    &json!({"text": text, "src": "tl", "target": "en"}),
-                )
+            let target_url = translate_target_url(tp::TOKI_URL, test_origin);
+            let Ok(resp) = dc_http::plain::client()
+                .post(&target_url)
+                .timeout(TRANSLATE_REQUEST_TIMEOUT)
+                .header(wreq::header::ACCEPT, "application/json")
+                .json(&json!({"text": text, "src": "tl", "target": "en"}))
+                .send()
                 .await
-                .ok()?;
-            let answer: Value = serde_json::from_slice(&bytes).ok()?;
-            let english = answer["translation"][0].as_str()?.to_owned();
-            let out = if target == "en" {
-                english
-            } else {
-                google(english).await.1
+            else {
+                return translate_error_value(
+                    TranslateProvider::Toki,
+                    0,
+                    "network",
+                    None,
+                    false,
+                );
             };
-            ("tp".to_owned(), out)
+            let status = resp.status().as_u16();
+            if !resp.status().is_success() {
+                return classify_translate_http_error(
+                    TranslateProvider::Toki,
+                    status,
+                    resp.headers(),
+                    limiter,
+                );
+            }
+            let Ok(bytes) = resp.bytes().await else {
+                return translate_error_value(
+                    TranslateProvider::Toki,
+                    status,
+                    "network",
+                    None,
+                    false,
+                );
+            };
+            let Ok(answer) = serde_json::from_slice::<Value>(&bytes) else {
+                return translate_error_value(
+                    TranslateProvider::Toki,
+                    status,
+                    "invalid_response",
+                    None,
+                    false,
+                );
+            };
+            let Some(english) = answer["translation"][0]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_owned)
+            else {
+                return translate_error_value(
+                    TranslateProvider::Toki,
+                    status,
+                    "invalid_response",
+                    None,
+                    false,
+                );
+            };
+            limiter.clear_cooldown(TranslateProvider::Toki);
+            let (provider, out) = if target == "en" {
+                (TranslateProvider::Toki, english)
+            } else {
+                match google(english).await {
+                    Ok((_, out)) => (TranslateProvider::Google, out),
+                    Err(err) => return err,
+                }
+            };
+            json!({"ok": true, "provider": provider.as_str(), "src": "tp", "text": out})
         }
         Route::Shavian => {
-            let english = tp::translate_shavian(&text, &dictionary(tp::SHAVIAN_URL).await?);
-            let out = if target == "en" {
-                english
-            } else {
-                google(english).await.1
+            let dict = match dictionary(tp::SHAVIAN_URL).await {
+                Ok(dict) => dict,
+                Err(err) => return err,
             };
-            ("sh".to_owned(), out)
+            let english = tp::translate_shavian(&text, &dict);
+            let (provider, out) = if target == "en" {
+                (TranslateProvider::Dictionary, english)
+            } else {
+                match google(english).await {
+                    Ok((_, out)) => (TranslateProvider::Google, out),
+                    Err(err) => return err,
+                }
+            };
+            json!({"ok": true, "provider": provider.as_str(), "src": "sh", "text": out})
         }
-        Route::Google => google(text).await,
-    };
-    Some(json!({"src": src, "text": out}))
+        Route::Google => match google(text).await {
+            Ok((src, out)) => {
+                json!({"ok": true, "provider": TranslateProvider::Google.as_str(), "src": src, "text": out})
+            }
+            Err(err) => err,
+        },
+    }
 }
 
 /// Finds an existing OAuth2 grant ID for `app_id` via `GET /oauth2/tokens`.
@@ -6930,92 +7133,431 @@ async fn quest_activity_complete_flow(
     }
 }
 
+fn translate_http_status(error: &dc_http::Error) -> u16 {
+    match error {
+        dc_http::Error::Transport(transport) => transport.status().map_or(0, |s| s.as_u16()),
+        dc_http::Error::Status { status, .. } => status.as_u16(),
+        dc_http::Error::RateLimited { .. } => wreq::StatusCode::TOO_MANY_REQUESTS.as_u16(),
+        dc_http::Error::Header => 0,
+    }
+}
+
+const TRANSLATE_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Per-provider rate-limit cooldown state shared across translation plugins. Automatic requests
+/// serialize per provider and short-circuit while a bounded `Retry-After` cooldown is active;
+/// manual user retries bypass the gate and clear the cooldown when a provider recovers.
+struct TranslateRateLimiter {
+    cooldowns: std::sync::Mutex<
+        std::collections::HashMap<crate::plugins::translate_ext::TranslateProvider, std::time::Instant>,
+    >,
+    auto_gates: std::sync::Mutex<
+        std::collections::HashMap<
+            crate::plugins::translate_ext::TranslateProvider,
+            Arc<tokio::sync::Mutex<()>>,
+        >,
+    >,
+}
+
+impl TranslateRateLimiter {
+    fn new() -> Self {
+        Self {
+            cooldowns: std::sync::Mutex::new(std::collections::HashMap::new()),
+            auto_gates: std::sync::Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    fn global() -> &'static Self {
+        static GLOBAL: std::sync::OnceLock<TranslateRateLimiter> = std::sync::OnceLock::new();
+        GLOBAL.get_or_init(Self::new)
+    }
+
+    fn auto_gate(
+        &self,
+        provider: crate::plugins::translate_ext::TranslateProvider,
+    ) -> Arc<tokio::sync::Mutex<()>> {
+        let mut gates = self.auto_gates.lock().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(
+            gates
+                .entry(provider)
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
+    }
+
+    fn active_cooldown_secs(
+        &self,
+        provider: crate::plugins::translate_ext::TranslateProvider,
+        now: std::time::Instant,
+    ) -> Option<u64> {
+        let mut guard = self.cooldowns.lock().unwrap_or_else(|e| e.into_inner());
+        let deadline = *guard.get(&provider)?;
+        if deadline > now {
+            let rem = deadline.saturating_duration_since(now).as_secs_f64().ceil() as u64;
+            Some(rem.max(1))
+        } else {
+            guard.remove(&provider);
+            None
+        }
+    }
+
+    fn record_rate_limit(
+        &self,
+        provider: crate::plugins::translate_ext::TranslateProvider,
+        retry_after_secs: u64,
+        now: std::time::Instant,
+    ) {
+        let wait = crate::plugins::translate_ext::clamp_retry_after_secs(retry_after_secs);
+        self.cooldowns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(provider, now + std::time::Duration::from_secs(wait));
+    }
+
+    fn clear_cooldown(&self, provider: crate::plugins::translate_ext::TranslateProvider) {
+        self.cooldowns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&provider);
+    }
+}
+
+fn translate_now_utc_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+fn translate_retry_after_secs(headers: &wreq::header::HeaderMap) -> u64 {
+    let raw = headers
+        .get(wreq::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok());
+    crate::plugins::translate_ext::parse_retry_after_secs(raw, translate_now_utc_ms())
+}
+
+#[cfg(test)]
+thread_local! {
+    static TRANSLATE_TEST_LOGS: std::cell::RefCell<Option<Vec<String>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn log_translate_failure(
+    provider: crate::plugins::translate_ext::TranslateProvider,
+    status: u16,
+    reason: &'static str,
+    retry_after_secs: Option<u64>,
+) {
+    let line = format!(
+        "translate request failed: provider={} status={} reason={} retry_after_secs={}",
+        provider.as_str(),
+        status,
+        reason,
+        retry_after_secs.unwrap_or(0)
+    );
+    #[cfg(test)]
+    TRANSLATE_TEST_LOGS.with(|slot| {
+        if let Some(buf) = slot.borrow_mut().as_mut() {
+            buf.push(line.clone());
+        }
+    });
+    warn!("{line}");
+}
+
+fn translate_error_value(
+    provider: crate::plugins::translate_ext::TranslateProvider,
+    status: u16,
+    reason: &'static str,
+    retry_after_secs: Option<u64>,
+    cooldown_suppressed: bool,
+) -> Value {
+    if !cooldown_suppressed {
+        log_translate_failure(provider, status, reason, retry_after_secs);
+    }
+    let mut obj = serde_json::Map::new();
+    obj.insert("ok".into(), Value::Bool(false));
+    obj.insert("provider".into(), Value::String(provider.as_str().to_owned()));
+    obj.insert("status".into(), Value::from(status));
+    obj.insert("reason".into(), Value::String(reason.to_owned()));
+    if let Some(secs) = retry_after_secs {
+        obj.insert("retry_after_secs".into(), Value::from(secs));
+    }
+    if cooldown_suppressed {
+        obj.insert("cooldown_suppressed".into(), Value::Bool(true));
+    }
+    Value::Object(obj)
+}
+
+fn classify_translate_http_error(
+    provider: crate::plugins::translate_ext::TranslateProvider,
+    status: u16,
+    headers: &wreq::header::HeaderMap,
+    limiter: &TranslateRateLimiter,
+) -> Value {
+    match status {
+        429 => {
+            let wait = translate_retry_after_secs(headers);
+            limiter.record_rate_limit(provider, wait, std::time::Instant::now());
+            translate_error_value(provider, 429, "rate_limited", Some(wait), false)
+        }
+        401 | 403 => translate_error_value(provider, status, "auth", None, false),
+        456 => translate_error_value(provider, status, "quota_exceeded", None, false),
+        _ => translate_error_value(provider, status, "http", None, false),
+    }
+}
+
+fn translate_target_url(url: &str, test_origin: Option<&str>) -> String {
+    if let Some(origin) = test_origin {
+        let base = origin.trim_end_matches('/');
+        if let Some((_, rest)) = url.split_once("://") {
+            let path = rest.find('/').map_or("", |at| &rest[at..]);
+            return format!("{base}{path}");
+        }
+    }
+    dc_proto::replay::rewrite(url).into_owned()
+}
+
+struct TranslateExtCall<'a> {
+    service: crate::plugins::translate_ext::TranslateService,
+    secret: &'a str,
+    source: &'a str,
+    target: &'a str,
+    text: &'a str,
+    automatic: bool,
+}
+
 async fn translate_ext(
-    client: &Client,
     service: crate::plugins::translate_ext::TranslateService,
     secret: &str,
     source: &str,
     target: &str,
     text: &str,
-) -> Option<Value> {
+    automatic: bool,
+) -> Value {
+    translate_ext_at(
+        TranslateExtCall {
+            service,
+            secret,
+            source,
+            target,
+            text,
+            automatic,
+        },
+        None,
+        TranslateRateLimiter::global(),
+    )
+    .await
+}
+
+async fn translate_ext_at(
+    call: TranslateExtCall<'_>,
+    test_origin: Option<&str>,
+    limiter: &TranslateRateLimiter,
+) -> Value {
+    let TranslateExtCall {
+        service,
+        secret,
+        source,
+        target,
+        text,
+        automatic,
+    } = call;
     use crate::plugins::translate_ext::{
-        self as te, TranslateService, deepl_request, google_translate_url, kagi_request,
-        parse_deepl_answer, parse_google_gtx_answer, parse_kagi_answer,
+        self as te, TranslateProvider, TranslateService, deepl_request, google_translate_url,
+        kagi_request, parse_deepl_answer, parse_google_gtx_answer, parse_kagi_answer,
     };
+
     let google = |src: String, tgt: String, msg: String| async move {
-        let bytes = client
-            .fetch_public(&google_translate_url(&src, &tgt, &msg))
+        let gate = automatic.then(|| limiter.auto_gate(TranslateProvider::Google));
+        let _guard = match gate.as_ref() {
+            Some(gate) => Some(gate.lock().await),
+            None => None,
+        };
+        if automatic
+            && let Some(rem) =
+                limiter.active_cooldown_secs(TranslateProvider::Google, std::time::Instant::now())
+        {
+            return translate_error_value(
+                TranslateProvider::Google,
+                429,
+                "rate_limited",
+                Some(rem),
+                true,
+            );
+        }
+        let url = translate_target_url(&google_translate_url(&src, &tgt, &msg), test_origin);
+        let Ok(resp) = dc_http::plain::client()
+            .get(&url)
+            .timeout(TRANSLATE_REQUEST_TIMEOUT)
+            .send()
             .await
-            .ok()?;
-        let body: Value = serde_json::from_slice(&bytes).ok()?;
-        let (detected, out, confidence) = parse_google_gtx_answer(&body)?;
-        Some(json!({"ok": true, "src": detected, "text": out, "confidence": confidence}))
+        else {
+            return translate_error_value(TranslateProvider::Google, 0, "network", None, false);
+        };
+        let status = resp.status().as_u16();
+        if !resp.status().is_success() {
+            return classify_translate_http_error(
+                TranslateProvider::Google,
+                status,
+                resp.headers(),
+                limiter,
+            );
+        }
+        let Ok(bytes) = resp.bytes().await else {
+            return translate_error_value(
+                TranslateProvider::Google,
+                status,
+                "network",
+                None,
+                false,
+            );
+        };
+        let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+            return translate_error_value(
+                TranslateProvider::Google,
+                status,
+                "invalid_response",
+                None,
+                false,
+            );
+        };
+        let Some((detected, out, confidence)) = parse_google_gtx_answer(&body) else {
+            let reason = if te::google_gtx_has_translation_shape(&body) {
+                "empty_translation"
+            } else {
+                "invalid_response"
+            };
+            return translate_error_value(TranslateProvider::Google, status, reason, None, false);
+        };
+        limiter.clear_cooldown(TranslateProvider::Google);
+        json!({
+            "ok": true,
+            "provider": TranslateProvider::Google.as_str(),
+            "src": detected,
+            "text": out,
+            "confidence": confidence,
+        })
     };
+
     match service {
         TranslateService::Google => {
             google(source.to_owned(), target.to_owned(), text.to_owned()).await
         }
         TranslateService::DeeplFree | TranslateService::DeeplPro => {
-            if secret.trim().is_empty() {
-                return google(source.to_owned(), target.to_owned(), text.to_owned()).await;
+            let provider = TranslateProvider::from_service(service);
+            let trimmed_secret = secret.trim();
+            if trimmed_secret.is_empty() {
+                return translate_error_value(provider, 401, "missing_credentials", None, false);
+            }
+            let Ok(auth_value) =
+                wreq::header::HeaderValue::from_str(&format!("DeepL-Auth-Key {trimmed_secret}"))
+            else {
+                return translate_error_value(provider, 0, "invalid_credentials", None, false);
+            };
+            let gate = automatic.then(|| limiter.auto_gate(provider));
+            let guard = match gate.as_ref() {
+                Some(gate) => Some(gate.lock().await),
+                None => None,
+            };
+            if automatic
+                && let Some(rem) = limiter.active_cooldown_secs(provider, std::time::Instant::now())
+            {
+                return translate_error_value(provider, 429, "rate_limited", Some(rem), true);
             }
             let (url, payload) =
                 deepl_request(service == TranslateService::DeeplPro, source, target, text);
+            let target_url = translate_target_url(url, test_origin);
             let req = dc_http::plain::client()
-                .post(dc_proto::replay::rewrite(url).as_ref())
+                .post(&target_url)
+                .timeout(TRANSLATE_REQUEST_TIMEOUT)
                 .header(wreq::header::ACCEPT, "application/json")
-                .header(
-                    wreq::header::AUTHORIZATION,
-                    format!("DeepL-Auth-Key {}", secret.trim()),
-                )
+                .header(wreq::header::AUTHORIZATION, auth_value)
                 .json(&payload);
             let Ok(resp) = req.send().await else {
-                return google(source.to_owned(), target.to_owned(), text.to_owned()).await;
+                return translate_error_value(provider, 0, "network", None, false);
             };
             let status = resp.status().as_u16();
-            if status == 456 {
+            if status == 456 && service == TranslateService::DeeplFree {
+                log_translate_failure(provider, status, "quota_exceeded", None);
+                drop(guard);
                 return google(source.to_owned(), target.to_owned(), text.to_owned()).await;
             }
             if !resp.status().is_success() {
-                return Some(
-                    json!({"ok": false, "status": status, "error": "DeepL request failed"}),
-                );
+                return classify_translate_http_error(provider, status, resp.headers(), limiter);
             }
-            let bytes = resp.bytes().await.ok()?;
-            let body: Value = serde_json::from_slice(&bytes).ok()?;
-            let (src, out) = parse_deepl_answer(&body)?;
+            let Ok(bytes) = resp.bytes().await else {
+                return translate_error_value(provider, status, "network", None, false);
+            };
+            let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+                return translate_error_value(provider, status, "invalid_response", None, false);
+            };
+            let Some((src, out)) = parse_deepl_answer(&body) else {
+                return translate_error_value(provider, status, "invalid_response", None, false);
+            };
             let _ = te::normalize_lang(&src);
-            Some(json!({"ok": true, "src": src, "text": out, "confidence": 1.0}))
+            limiter.clear_cooldown(provider);
+            json!({
+                "ok": true,
+                "provider": provider.as_str(),
+                "src": src,
+                "text": out,
+                "confidence": 1.0,
+            })
         }
         TranslateService::Kagi => {
-            if secret.trim().is_empty() {
-                return Some(
-                    json!({"ok": false, "status": 401, "error": "Missing Kagi session token"}),
-                );
+            let provider = TranslateProvider::Kagi;
+            let trimmed_secret = secret.trim();
+            if trimmed_secret.is_empty() {
+                return translate_error_value(provider, 401, "missing_credentials", None, false);
+            }
+            if trimmed_secret.contains(';') {
+                return translate_error_value(provider, 0, "invalid_credentials", None, false);
+            }
+            let Ok(cookie_value) =
+                wreq::header::HeaderValue::from_str(&format!("kagi_session={trimmed_secret}"))
+            else {
+                return translate_error_value(provider, 0, "invalid_credentials", None, false);
+            };
+            let gate = automatic.then(|| limiter.auto_gate(provider));
+            let _guard = match gate.as_ref() {
+                Some(gate) => Some(gate.lock().await),
+                None => None,
+            };
+            if automatic
+                && let Some(rem) = limiter.active_cooldown_secs(provider, std::time::Instant::now())
+            {
+                return translate_error_value(provider, 429, "rate_limited", Some(rem), true);
             }
             let (url, payload) = kagi_request(source, target, text);
+            let target_url = translate_target_url(url, test_origin);
             let req = dc_http::plain::client()
-                .post(dc_proto::replay::rewrite(url).as_ref())
+                .post(&target_url)
+                .timeout(TRANSLATE_REQUEST_TIMEOUT)
                 .header(wreq::header::ACCEPT, "application/json")
-                .header(
-                    wreq::header::COOKIE,
-                    format!("kagi_session={}", secret.trim()),
-                )
+                .header(wreq::header::COOKIE, cookie_value)
                 .json(&payload);
             let Ok(resp) = req.send().await else {
-                return Some(
-                    json!({"ok": false, "status": 0, "error": "Failed to connect to Kagi Translate"}),
-                );
+                return translate_error_value(provider, 0, "network", None, false);
             };
+            let status = resp.status().as_u16();
             if !resp.status().is_success() {
-                return Some(
-                    json!({"ok": false, "status": resp.status().as_u16(), "error": "Kagi Translate request failed"}),
-                );
+                return classify_translate_http_error(provider, status, resp.headers(), limiter);
             }
-            let bytes = resp.bytes().await.ok()?;
-            let body: Value = serde_json::from_slice(&bytes).ok()?;
-            let (src, out) = parse_kagi_answer(&body)?;
-            Some(json!({"ok": true, "src": src, "text": out, "confidence": 1.0}))
+            let Ok(bytes) = resp.bytes().await else {
+                return translate_error_value(provider, status, "network", None, false);
+            };
+            let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+                return translate_error_value(provider, status, "invalid_response", None, false);
+            };
+            let Some((src, out)) = parse_kagi_answer(&body) else {
+                return translate_error_value(provider, status, "invalid_response", None, false);
+            };
+            limiter.clear_cooldown(provider);
+            json!({
+                "ok": true,
+                "provider": provider.as_str(),
+                "src": src,
+                "text": out,
+                "confidence": 1.0,
+            })
         }
     }
 }
@@ -9666,5 +10208,867 @@ pub(crate) mod warm_page_replay_tests {
             received.try_recv(),
             Ok(Update::Messages { channel: 10, .. })
         ));
+    }
+
+    struct TranslateLogGuard;
+
+    impl TranslateLogGuard {
+        fn start() -> Self {
+            super::TRANSLATE_TEST_LOGS.with(|slot| {
+                *slot.borrow_mut() = Some(Vec::new());
+            });
+            Self
+        }
+
+        fn take(&self) -> String {
+            super::TRANSLATE_TEST_LOGS.with(|slot| {
+                slot.borrow_mut()
+                    .as_mut()
+                    .map(|lines| lines.join("\n"))
+                    .unwrap_or_default()
+            })
+        }
+    }
+
+    impl Drop for TranslateLogGuard {
+        fn drop(&mut self) {
+            super::TRANSLATE_TEST_LOGS.with(|slot| {
+                *slot.borrow_mut() = None;
+            });
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn translate_ext_offline_fixtures_cover_success_fallback_and_errors_without_leaks() {
+        use crate::plugins::translate_ext::TranslateService;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let google_hits = Arc::new(AtomicUsize::new(0));
+        let google_hits_srv = Arc::clone(&google_hits);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let google_hits_srv = Arc::clone(&google_hits_srv);
+                tokio::spawn(async move {
+                    let (mut raw, mut buf) = (Vec::new(), [0_u8; 4096]);
+                    let header_end = loop {
+                        match stream.read(&mut buf).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(read) => {
+                                raw.extend_from_slice(&buf[..read]);
+                                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                    break pos + 4;
+                                }
+                            }
+                        }
+                    };
+                    let head = String::from_utf8_lossy(&raw[..header_end]).to_string();
+                    let content_length: usize = head
+                        .lines()
+                        .find_map(|line| {
+                            let (k, v) = line.split_once(':')?;
+                            k.eq_ignore_ascii_case("content-length")
+                                .then(|| v.trim().parse().ok())?
+                        })
+                        .unwrap_or(0);
+                    while raw.len() < header_end + content_length {
+                        match stream.read(&mut buf).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(read) => raw.extend_from_slice(&buf[..read]),
+                        }
+                    }
+                    let req_line = head.lines().next().unwrap_or("");
+                    let body_str = String::from_utf8_lossy(&raw[header_end..]);
+                    let (status, content_type, extra_hdr, body) =
+                        if req_line.starts_with("GET /translate_a/single?") {
+                            google_hits_srv.fetch_add(1, Ordering::SeqCst);
+                            if req_line.contains("q=rate_limit_secret_msg") {
+                                (
+                                    "429 Too Many Requests",
+                                    "text/html; charset=utf-8",
+                                    "retry-after: 45\r\n",
+                                    "<html><body>429 Too Many Requests</body></html>",
+                                )
+                            } else if req_line.contains("q=bonjour_429_default") {
+                                (
+                                    "429 Too Many Requests",
+                                    "text/html; charset=utf-8",
+                                    "",
+                                    "<html><body>sorry rate limit</body></html>",
+                                )
+                            } else if req_line.contains("q=bonjour_429_huge") {
+                                (
+                                    "429 Too Many Requests",
+                                    "text/html; charset=utf-8",
+                                    "retry-after: 99999\r\n",
+                                    "<html><body>429</body></html>",
+                                )
+                            } else if req_line.contains("q=bad_json_secret_msg") {
+                                (
+                                    "200 OK",
+                                    "text/html; charset=utf-8",
+                                    "",
+                                    "<html>consent</html>",
+                                )
+                            } else if req_line.contains("q=unexpected_json_msg") {
+                                ("200 OK", "application/json", "", r#"{"error":"blocked"}"#)
+                            } else if req_line.contains("q=empty_secret_msg") {
+                                (
+                                    "200 OK",
+                                    "application/json",
+                                    "",
+                                    r#"[[["", "empty"]], null, "en"]"#,
+                                )
+                            } else if req_line.contains("q=dj1_hello") {
+                                (
+                                    "200 OK",
+                                    "application/json",
+                                    "",
+                                    r#"{"sentences":[{"trans":"Hello from dj1"}],"src":"fr","confidence":0.95}"#,
+                                )
+                            } else {
+                                (
+                                    "200 OK",
+                                    "application/json",
+                                    "",
+                                    r#"[[["Hello world", "Hola mundo"]], null, "es", null, null, null, 0.99]"#,
+                                )
+                            }
+                        } else if req_line.starts_with("POST /v2/translate ") {
+                            if head.contains("DeepL-Auth-Key quota-key") {
+                                (
+                                    "456 Quota Exceeded",
+                                    "application/json",
+                                    "",
+                                    r#"{"message":"quota"}"#,
+                                )
+                            } else if head.contains("DeepL-Auth-Key rate-limit-key") {
+                                (
+                                    "429 Too Many Requests",
+                                    "application/json",
+                                    "retry-after: 17\r\n",
+                                    r#"{"message":"too many requests"}"#,
+                                )
+                            } else if head.contains("DeepL-Auth-Key bad-key") {
+                                (
+                                    "403 Forbidden",
+                                    "application/json",
+                                    "",
+                                    r#"{"message":"forbidden"}"#,
+                                )
+                            } else if head.contains("DeepL-Auth-Key broken-json") {
+                                ("200 OK", "text/html", "", "not-json")
+                            } else if head.contains("DeepL-Auth-Key good-key") {
+                                (
+                                    "200 OK",
+                                    "application/json",
+                                    "",
+                                    r#"{"translations":[{"detected_source_language":"DE","text":"Good morning"}]}"#,
+                                )
+                            } else {
+                                ("401 Unauthorized", "application/json", "", "{}")
+                            }
+                        } else if req_line.starts_with("POST /api/translate ") {
+                            if head.contains("kagi_session=good-kagi") && body_str.contains("hola")
+                            {
+                                (
+                                    "200 OK",
+                                    "application/json",
+                                    "",
+                                    r#"{"translation":"hello","detected_language":{"label":"Spanish"}}"#,
+                                )
+                            } else if head.contains("kagi_session=bad-json-kagi") {
+                                ("200 OK", "text/html", "", "not-json")
+                            } else if head.contains("kagi_session=unauth-kagi") {
+                                ("401 Unauthorized", "application/json", "", "{}")
+                            } else if head.contains("kagi_session=rate-limit-kagi") {
+                                (
+                                    "429 Too Many Requests",
+                                    "text/html",
+                                    "retry-after: 25\r\n",
+                                    "<html>429</html>",
+                                )
+                            } else {
+                                ("502 Bad Gateway", "text/plain", "", "upstream down")
+                            }
+                        } else {
+                            ("404 Not Found", "application/json", "", "{}")
+                        };
+                    let answer = format!(
+                        "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\n{extra_hdr}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+
+        let log_guard = TranslateLogGuard::start();
+
+        let limiter = super::TranslateRateLimiter::new();
+        let secret_msg = "rate_limit_secret_msg";
+        let secret_key = "super-secret-token-value";
+        async fn run_call(
+            origin: &str,
+            limiter: &super::TranslateRateLimiter,
+            service: TranslateService,
+            secret: &str,
+            text: &str,
+        ) -> Value {
+            super::translate_ext_at(
+                super::TranslateExtCall {
+                    service,
+                    secret,
+                    source: "auto",
+                    target: "en",
+                    text,
+                    automatic: false,
+                },
+                Some(origin),
+                limiter,
+            )
+            .await
+        }
+
+        // Google success (classic array and dj=1 object).
+        let ok = run_call(&origin, &limiter, TranslateService::Google, "", "Hola mundo").await;
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["provider"], "google");
+        assert_eq!(ok["src"], "es");
+        assert_eq!(ok["text"], "Hello world");
+
+        let ok_dj1 = run_call(&origin, &limiter, TranslateService::Google, "", "dj1_hello").await;
+        assert_eq!(ok_dj1["ok"], true);
+        assert_eq!(ok_dj1["provider"], "google");
+        assert_eq!(ok_dj1["src"], "fr");
+        assert_eq!(ok_dj1["text"], "Hello from dj1");
+
+        // Google 429 text/html with numeric Retry-After, missing Retry-After (default 60s), and oversized Retry-After (capped 300s).
+        let g_429 = run_call(&origin, &limiter, TranslateService::Google, "", secret_msg).await;
+        assert_eq!(g_429["ok"], false);
+        assert_eq!(g_429["provider"], "google");
+        assert_eq!(g_429["status"], 429);
+        assert_eq!(g_429["reason"], "rate_limited");
+        assert_eq!(g_429["retry_after_secs"], 45);
+        assert!(!g_429.to_string().contains(secret_msg));
+
+        let g_429_default = run_call(
+            &origin,
+            &limiter,
+            TranslateService::Google,
+            "",
+            "bonjour_429_default",
+        )
+        .await;
+        assert_eq!(g_429_default["reason"], "rate_limited");
+        assert_eq!(g_429_default["retry_after_secs"], 60);
+
+        let g_429_huge = run_call(
+            &origin,
+            &limiter,
+            TranslateService::Google,
+            "",
+            "bonjour_429_huge",
+        )
+        .await;
+        assert_eq!(g_429_huge["reason"], "rate_limited");
+        assert_eq!(g_429_huge["retry_after_secs"], 300);
+
+        // Google 200 HTML / unexpected JSON / empty translation.
+        for (input, expected_reason) in [
+            ("bad_json_secret_msg", "invalid_response"),
+            ("unexpected_json_msg", "invalid_response"),
+            ("empty_secret_msg", "empty_translation"),
+        ] {
+            let err = run_call(&origin, &limiter, TranslateService::Google, "", input).await;
+            assert!(!err.is_null(), "must not return Value::Null for {input}");
+            assert_eq!(err["ok"], false);
+            assert_eq!(err["provider"], "google");
+            assert_eq!(err["status"], 200);
+            assert_eq!(err["reason"], expected_reason);
+            assert!(!err.to_string().contains(input));
+        }
+
+        // DeepL missing key does NOT silently fall back to Google.
+        let hits_before_missing = google_hits.load(Ordering::SeqCst);
+        let dl_missing =
+            run_call(&origin, &limiter, TranslateService::DeeplFree, "   ", "Hola mundo").await;
+        assert_eq!(dl_missing["ok"], false);
+        assert_eq!(dl_missing["provider"], "deepl");
+        assert_eq!(dl_missing["status"], 401);
+        assert_eq!(dl_missing["reason"], "missing_credentials");
+        assert_eq!(google_hits.load(Ordering::SeqCst), hits_before_missing);
+
+        // DeepL success, 456 fallback to Google (both success and Google 429 actual provider), Pro 456, 429, 403, malformed JSON, malformed secret.
+        let dl_ok = run_call(
+            &origin,
+            &limiter,
+            TranslateService::DeeplFree,
+            "good-key",
+            "Guten Morgen",
+        )
+        .await;
+        assert_eq!(dl_ok["ok"], true);
+        assert_eq!(dl_ok["provider"], "deepl");
+        assert_eq!(dl_ok["src"], "de");
+        assert_eq!(dl_ok["text"], "Good morning");
+
+        let dl_fallback = run_call(
+            &origin,
+            &limiter,
+            TranslateService::DeeplFree,
+            "quota-key",
+            "Hola mundo",
+        )
+        .await;
+        assert_eq!(dl_fallback["ok"], true);
+        assert_eq!(dl_fallback["provider"], "google");
+        assert_eq!(dl_fallback["text"], "Hello world");
+
+        let dl_fallback_429 = run_call(
+            &origin,
+            &limiter,
+            TranslateService::DeeplFree,
+            "quota-key",
+            secret_msg,
+        )
+        .await;
+        assert_eq!(dl_fallback_429["ok"], false);
+        assert_eq!(dl_fallback_429["provider"], "google");
+        assert_eq!(dl_fallback_429["status"], 429);
+        assert_eq!(dl_fallback_429["reason"], "rate_limited");
+        assert_eq!(dl_fallback_429["retry_after_secs"], 45);
+
+        let dl_pro_456 = run_call(
+            &origin,
+            &limiter,
+            TranslateService::DeeplPro,
+            "quota-key",
+            "Hola mundo",
+        )
+        .await;
+        assert_eq!(dl_pro_456["ok"], false);
+        assert_eq!(dl_pro_456["provider"], "deepl-pro");
+        assert_eq!(dl_pro_456["status"], 456);
+        assert_eq!(dl_pro_456["reason"], "quota_exceeded");
+
+        let dl_429 = run_call(
+            &origin,
+            &limiter,
+            TranslateService::DeeplFree,
+            "rate-limit-key",
+            "Hola mundo",
+        )
+        .await;
+        assert_eq!(dl_429["ok"], false);
+        assert_eq!(dl_429["provider"], "deepl");
+        assert_eq!(dl_429["status"], 429);
+        assert_eq!(dl_429["reason"], "rate_limited");
+        assert_eq!(dl_429["retry_after_secs"], 17);
+
+        let dl_403 = run_call(
+            &origin,
+            &limiter,
+            TranslateService::DeeplPro,
+            "bad-key",
+            "Hola mundo",
+        )
+        .await;
+        assert_eq!(dl_403["ok"], false);
+        assert_eq!(dl_403["provider"], "deepl-pro");
+        assert_eq!(dl_403["status"], 403);
+        assert_eq!(dl_403["reason"], "auth");
+        assert!(!dl_403.to_string().contains("bad-key"));
+        assert!(!dl_403.to_string().contains("Hola mundo"));
+
+        let dl_bad_json = run_call(
+            &origin,
+            &limiter,
+            TranslateService::DeeplFree,
+            "broken-json",
+            "Hola mundo",
+        )
+        .await;
+        assert_eq!(dl_bad_json["ok"], false);
+        assert_eq!(dl_bad_json["provider"], "deepl");
+        assert_eq!(dl_bad_json["status"], 200);
+        assert_eq!(dl_bad_json["reason"], "invalid_response");
+
+        let bad_deepl_secret = format!("{secret_key}\r\ninjected");
+        let dl_bad_secret = run_call(
+            &origin,
+            &limiter,
+            TranslateService::DeeplFree,
+            &bad_deepl_secret,
+            "Hola mundo",
+        )
+        .await;
+        assert_eq!(dl_bad_secret["ok"], false);
+        assert_eq!(dl_bad_secret["provider"], "deepl");
+        assert_eq!(dl_bad_secret["reason"], "invalid_credentials");
+        assert!(!dl_bad_secret.to_string().contains(secret_key));
+
+        // Closed port -> network failure with actual provider (no silent Google fallback).
+        let closed_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_origin = format!("http://{}", closed_listener.local_addr().unwrap());
+        drop(closed_listener);
+        let dl_net = run_call(
+            &closed_origin,
+            &limiter,
+            TranslateService::DeeplPro,
+            "good-key",
+            "Hola mundo",
+        )
+        .await;
+        assert_eq!(dl_net["ok"], false);
+        assert_eq!(dl_net["provider"], "deepl-pro");
+        assert_eq!(dl_net["status"], 0);
+        assert_eq!(dl_net["reason"], "network");
+
+        // Kagi success, missing/malformed credentials, 401 auth, 429, 502, malformed JSON.
+        let kagi_ok =
+            run_call(&origin, &limiter, TranslateService::Kagi, "good-kagi", "hola").await;
+        assert_eq!(kagi_ok["ok"], true);
+        assert_eq!(kagi_ok["provider"], "kagi");
+        assert_eq!(kagi_ok["src"], "Spanish");
+        assert_eq!(kagi_ok["text"], "hello");
+
+        let kagi_missing =
+            run_call(&origin, &limiter, TranslateService::Kagi, "  ", "hola").await;
+        assert_eq!(kagi_missing["ok"], false);
+        assert_eq!(kagi_missing["provider"], "kagi");
+        assert_eq!(kagi_missing["status"], 401);
+        assert_eq!(kagi_missing["reason"], "missing_credentials");
+
+        let bad_kagi_secret = format!("{secret_key};extra=1");
+        let kagi_bad_secret = run_call(
+            &origin,
+            &limiter,
+            TranslateService::Kagi,
+            &bad_kagi_secret,
+            "hola",
+        )
+        .await;
+        assert_eq!(kagi_bad_secret["ok"], false);
+        assert_eq!(kagi_bad_secret["provider"], "kagi");
+        assert_eq!(kagi_bad_secret["reason"], "invalid_credentials");
+        assert!(!kagi_bad_secret.to_string().contains(secret_key));
+
+        let kagi_401 = run_call(
+            &origin,
+            &limiter,
+            TranslateService::Kagi,
+            "unauth-kagi",
+            "hola",
+        )
+        .await;
+        assert_eq!(kagi_401["ok"], false);
+        assert_eq!(kagi_401["provider"], "kagi");
+        assert_eq!(kagi_401["status"], 401);
+        assert_eq!(kagi_401["reason"], "auth");
+
+        let kagi_429 = run_call(
+            &origin,
+            &limiter,
+            TranslateService::Kagi,
+            "rate-limit-kagi",
+            "hola",
+        )
+        .await;
+        assert_eq!(kagi_429["ok"], false);
+        assert_eq!(kagi_429["provider"], "kagi");
+        assert_eq!(kagi_429["status"], 429);
+        assert_eq!(kagi_429["reason"], "rate_limited");
+        assert_eq!(kagi_429["retry_after_secs"], 25);
+
+        let kagi_502 = run_call(
+            &origin,
+            &limiter,
+            TranslateService::Kagi,
+            "other-kagi",
+            "hola",
+        )
+        .await;
+        assert_eq!(kagi_502["ok"], false);
+        assert_eq!(kagi_502["provider"], "kagi");
+        assert_eq!(kagi_502["status"], 502);
+        assert_eq!(kagi_502["reason"], "http");
+        assert!(!kagi_502.to_string().contains("other-kagi"));
+
+        let kagi_bad_json = run_call(
+            &origin,
+            &limiter,
+            TranslateService::Kagi,
+            "bad-json-kagi",
+            "hola",
+        )
+        .await;
+        assert_eq!(kagi_bad_json["ok"], false);
+        assert_eq!(kagi_bad_json["provider"], "kagi");
+        assert_eq!(kagi_bad_json["status"], 200);
+        assert_eq!(kagi_bad_json["reason"], "invalid_response");
+
+        // Verify logs carry only safe provider/status/reason and NEVER leak text, URLs, or secrets.
+        let log_text = log_guard.take();
+        assert!(log_text.contains("provider=google status=429 reason=rate_limited retry_after_secs=45"));
+        assert!(log_text.contains("provider=deepl status=456 reason=quota_exceeded retry_after_secs=0"));
+        assert!(log_text.contains("provider=deepl-pro status=403 reason=auth retry_after_secs=0"));
+        assert!(log_text.contains("provider=kagi status=502 reason=http retry_after_secs=0"));
+        for forbidden in [
+            secret_msg,
+            secret_key,
+            "bonjour_429_default",
+            "bad_json_secret_msg",
+            "Hola mundo",
+            "good-key",
+            "bad-key",
+            "good-kagi",
+            "other-kagi",
+            "http://",
+            "127.0.0.1",
+            "/translate_a/single",
+            "/v2/translate",
+            "/api/translate",
+        ] {
+            assert!(
+                !log_text.contains(forbidden),
+                "translate log must never contain {forbidden:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn translate_ext_rate_limit_suppresses_automatic_burst_and_preserves_manual_retry() {
+        use crate::plugins::translate_ext::TranslateService;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let rate_limit_on = Arc::new(AtomicBool::new(true));
+        let hits_srv = Arc::clone(&hits);
+        let rate_limit_srv = Arc::clone(&rate_limit_on);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let hits_srv = Arc::clone(&hits_srv);
+                let rate_limit_srv = Arc::clone(&rate_limit_srv);
+                tokio::spawn(async move {
+                    let mut buf = [0_u8; 2048];
+                    let _ = stream.read(&mut buf).await;
+                    hits_srv.fetch_add(1, Ordering::SeqCst);
+                    let answer = if rate_limit_srv.load(Ordering::SeqCst) {
+                        "HTTP/1.1 429 Too Many Requests\r\ncontent-type: text/html\r\nretry-after: 120\r\ncontent-length: 16\r\nconnection: close\r\n\r\n<html>429</html>"
+                    } else {
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 57\r\nconnection: close\r\n\r\n[[[\"Hello\", \"Bonjour\"]], null, \"fr\", null, null, null, 1]"
+                    };
+                    let _ = stream.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+
+        let limiter = Arc::new(super::TranslateRateLimiter::new());
+        let mut tasks = Vec::new();
+        for idx in 0..5 {
+            let origin = origin.clone();
+            let limiter = Arc::clone(&limiter);
+            tasks.push(tokio::spawn(async move {
+                super::translate_ext_at(
+                    super::TranslateExtCall {
+                        service: TranslateService::Google,
+                        secret: "",
+                        source: "auto",
+                        target: "en",
+                        text: &format!("bonjour-{idx}"),
+                        automatic: true,
+                    },
+                    Some(&origin),
+                    &limiter,
+                )
+                .await
+            }));
+        }
+        let mut suppressed = 0_usize;
+        for task in tasks {
+            let res = task.await.unwrap();
+            assert_eq!(res["ok"], false);
+            assert_eq!(res["provider"], "google");
+            assert_eq!(res["status"], 429);
+            assert_eq!(res["reason"], "rate_limited");
+            if res["cooldown_suppressed"] == true {
+                suppressed += 1;
+            }
+        }
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "automatic burst across messages must stop after first 429"
+        );
+        assert_eq!(suppressed, 4);
+
+        // Subsequent automatic call during cooldown still does not touch the network.
+        let extra_auto = super::translate_ext_at(
+            super::TranslateExtCall {
+                service: TranslateService::Google,
+                secret: "",
+                source: "auto",
+                target: "en",
+                text: "bonjour-later",
+                automatic: true,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(extra_auto["cooldown_suppressed"], true);
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // Manual retry bypasses the automatic cooldown and clears it on success.
+        rate_limit_on.store(false, Ordering::SeqCst);
+        let manual = super::translate_ext_at(
+            super::TranslateExtCall {
+                service: TranslateService::Google,
+                secret: "",
+                source: "auto",
+                target: "en",
+                text: "bonjour-manual",
+                automatic: false,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(manual["ok"], true);
+        assert_eq!(manual["provider"], "google");
+        assert_eq!(manual["text"], "Hello");
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+        // Once manual retry succeeded, automatic translation is unblocked again.
+        let auto_recovered = super::translate_ext_at(
+            super::TranslateExtCall {
+                service: TranslateService::Google,
+                secret: "",
+                source: "auto",
+                target: "en",
+                text: "bonjour-after-recovery",
+                automatic: true,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(auto_recovered["ok"], true);
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn translate_plus_offline_fixtures_cover_429_html_and_actual_provider() {
+        use crate::plugins::translate_ext::TranslateProvider;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let (mut raw, mut buf) = (Vec::new(), [0_u8; 4096]);
+                    let header_end = loop {
+                        match stream.read(&mut buf).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(read) => {
+                                raw.extend_from_slice(&buf[..read]);
+                                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                    break pos + 4;
+                                }
+                            }
+                        }
+                    };
+                    let head = String::from_utf8_lossy(&raw[..header_end]).to_string();
+                    let content_length: usize = head
+                        .lines()
+                        .find_map(|line| {
+                            let (k, v) = line.split_once(':')?;
+                            k.eq_ignore_ascii_case("content-length")
+                                .then(|| v.trim().parse().ok())?
+                        })
+                        .unwrap_or(0);
+                    while raw.len() < header_end + content_length {
+                        match stream.read(&mut buf).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(read) => raw.extend_from_slice(&buf[..read]),
+                        }
+                    }
+                    let req_line = head.lines().next().unwrap_or("");
+                    let body_str = String::from_utf8_lossy(&raw[header_end..]);
+                    let (status, content_type, extra_hdr, body) =
+                        if req_line.starts_with("GET /translate_a/single?") {
+                            if req_line.contains("q=bonjour_429") || req_line.contains("tl=fr") {
+                                (
+                                    "429 Too Many Requests",
+                                    "text/html; charset=utf-8",
+                                    "retry-after: 33\r\n",
+                                    "<html>429</html>",
+                                )
+                            } else if req_line.contains("q=html_200") {
+                                ("200 OK", "text/html", "", "<html>consent</html>")
+                            } else {
+                                (
+                                    "200 OK",
+                                    "application/json",
+                                    "",
+                                    r#"{"src":"fr","sentences":[{"trans":"Hello"}]}"#,
+                                )
+                            }
+                        } else if req_line.starts_with("POST /toki ") {
+                            if body_str.contains("toki_502") {
+                                ("502 Bad Gateway", "text/plain", "", "down")
+                            } else {
+                                (
+                                    "200 OK",
+                                    "application/json",
+                                    "",
+                                    r#"{"translation":["I am good"]}"#,
+                                )
+                            }
+                        } else {
+                            ("404 Not Found", "text/plain", "", "missing dict")
+                        };
+                    let answer = format!(
+                        "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\n{extra_hdr}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+
+        let limiter = super::TranslateRateLimiter::new();
+
+        let ok = super::translate_plus_at(
+            super::TranslatePlusCall {
+                text: "bonjour".to_owned(),
+                target: "en",
+                toki: false,
+                sitelen: false,
+                shavian: false,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["provider"], "google");
+        assert_eq!(ok["src"], "fr");
+        assert_eq!(ok["text"], "Hello");
+
+        let g_429 = super::translate_plus_at(
+            super::TranslatePlusCall {
+                text: "bonjour_429".to_owned(),
+                target: "en",
+                toki: false,
+                sitelen: false,
+                shavian: false,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(g_429["ok"], false);
+        assert_eq!(g_429["provider"], "google");
+        assert_eq!(g_429["status"], 429);
+        assert_eq!(g_429["reason"], "rate_limited");
+        assert_eq!(g_429["retry_after_secs"], 33);
+        assert!(g_429.get("text").is_none());
+        assert!(
+            limiter
+                .active_cooldown_secs(TranslateProvider::Google, std::time::Instant::now())
+                .is_some()
+        );
+
+        let html_200 = super::translate_plus_at(
+            super::TranslatePlusCall {
+                text: "html_200".to_owned(),
+                target: "en",
+                toki: false,
+                sitelen: false,
+                shavian: false,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(html_200["ok"], false);
+        assert_eq!(html_200["provider"], "google");
+        assert_eq!(html_200["status"], 200);
+        assert_eq!(html_200["reason"], "invalid_response");
+
+        // Toki Pona to English succeeds with provider="toki"; Toki Pona to French failing on Google reports provider="google".
+        let toki_ok = super::translate_plus_at(
+            super::TranslatePlusCall {
+                text: "mi pona".to_owned(),
+                target: "en",
+                toki: true,
+                sitelen: false,
+                shavian: false,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(toki_ok["ok"], true);
+        assert_eq!(toki_ok["provider"], "toki");
+        assert_eq!(toki_ok["src"], "tp");
+        assert_eq!(toki_ok["text"], "I am good");
+
+        let toki_then_google_429 = super::translate_plus_at(
+            super::TranslatePlusCall {
+                text: "mi pona".to_owned(),
+                target: "fr",
+                toki: true,
+                sitelen: false,
+                shavian: false,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(toki_then_google_429["ok"], false);
+        assert_eq!(toki_then_google_429["provider"], "google");
+        assert_eq!(toki_then_google_429["status"], 429);
+        assert_eq!(toki_then_google_429["reason"], "rate_limited");
+
+        let toki_502 = super::translate_plus_at(
+            super::TranslatePlusCall {
+                text: "mi pona toki_502".to_owned(),
+                target: "en",
+                toki: true,
+                sitelen: false,
+                shavian: false,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(toki_502["ok"], false);
+        assert_eq!(toki_502["provider"], "toki");
+        assert_eq!(toki_502["status"], 502);
+        assert_eq!(toki_502["reason"], "http");
+
+        let shavian_dict_404 = super::translate_plus_at(
+            super::TranslatePlusCall {
+                text: "\u{10451}".to_owned(),
+                target: "en",
+                toki: false,
+                sitelen: false,
+                shavian: true,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(shavian_dict_404["ok"], false);
+        assert_eq!(shavian_dict_404["provider"], "dictionary");
+        assert_eq!(shavian_dict_404["status"], 404);
+        assert_eq!(shavian_dict_404["reason"], "http");
     }
 }

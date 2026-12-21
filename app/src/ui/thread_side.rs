@@ -565,10 +565,47 @@ impl Root {
         true
     }
 
-    /// Files picked from a view's attach button join that view's composer.
-    fn pick_side_files(&mut self, kind: SideKind, cx: &mut Context<Self>) {
-        let target = self.side_view(kind).map(|side| side.channel);
-        let picked = super::native_dialog::open_paths(
+    fn apply_picked_side_files(
+        &mut self,
+        kind: SideKind,
+        target: Id,
+        target_guild: Option<Id>,
+        target_user: Option<Id>,
+        paths: Vec<std::path::PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let current_user = self.stores.current_user.as_ref().map(|user| user.id);
+        if target_user.is_some() && current_user != target_user {
+            return;
+        }
+        if self.side_view(kind).map(|side| side.channel) != Some(target) {
+            return;
+        }
+        if !self.can_attach_files_for(target_guild, target) {
+            return;
+        }
+        self.attach_side_files(kind, paths, cx);
+    }
+
+    pub(super) fn pick_side_files_with(
+        &mut self,
+        kind: SideKind,
+        open: impl FnOnce(
+            gpui::PathPromptOptions,
+            &'static [super::native_dialog::FileFilter],
+            &gpui::App,
+        ) -> tokio::sync::oneshot::Receiver<anyhow::Result<Option<Vec<std::path::PathBuf>>>>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(target) = self.side_view(kind).map(|side| side.channel) else {
+            return false;
+        };
+        let target_guild = self.guild_of_channel(target);
+        if !self.can_attach_files_for(target_guild, target) {
+            return false;
+        }
+        let target_user = self.stores.current_user.as_ref().map(|user| user.id);
+        let picked = open(
             gpui::PathPromptOptions {
                 files: true,
                 directories: false,
@@ -581,13 +618,17 @@ impl Root {
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
                 let _ = this.update(cx, |this, cx| {
-                    if target.is_some() && this.side_view(kind).map(|side| side.channel) == target {
-                        this.attach_side_files(kind, paths, cx);
-                    }
+                    this.apply_picked_side_files(kind, target, target_guild, target_user, paths, cx);
                 });
             }
         })
         .detach();
+        true
+    }
+
+    /// Files picked from a view's attach button join that view's composer.
+    fn pick_side_files(&mut self, kind: SideKind, cx: &mut Context<Self>) {
+        let _ = self.pick_side_files_with(kind, super::native_dialog::open_paths, cx);
     }
 
     /// `attach_files` with a view's files standing in for the chat composer's.
@@ -889,7 +930,9 @@ impl Root {
         }
         let width = self.content_width;
         self.content_width = view_width - 2. - 112.;
+        let prev_side = self.side_view_rendering.replace(true);
         let out = f(self);
+        self.side_view_rendering.set(prev_side);
         self.content_width = width;
         self.guild = server;
         self.channel = chat;
@@ -1014,6 +1057,7 @@ impl Root {
         };
         let side = self.side_view(kind)?;
         let channel = side.channel;
+        let can_upload = !disabled && self.can_attach_files_for(self.guild_of_channel(channel), channel);
         let replying = side.draft.replying.clone();
         let ping = side.draft.reply_ping;
         let files: Vec<(usize, String)> = side
@@ -1196,7 +1240,7 @@ impl Root {
                         .pl(px(11.))
                         .pr(px(12.))
                         .cursor(text_cursor)
-                        .when(!disabled, |bar| {
+                        .when(can_upload, |bar| {
                             bar.child(
                                 gpui::div()
                                     .id(kind.id(Part::Attach))
@@ -1216,7 +1260,7 @@ impl Root {
                         .child(
                             gpui::div()
                                 // `.sansAttachButton_2x8-Qn`: with no attach button the text starts 15px in.
-                                .ml(px(if disabled { 15. - 11. } else { 20. }))
+                                .ml(px(if !can_upload { 15. - 11. } else { 20. }))
                                 .flex_1()
                                 .min_w(px(0.))
                                 .py(px(17.))
