@@ -210,6 +210,7 @@ impl Root {
             key: open.profile_fetch.start(),
             route,
         });
+        self.clear_profile_editor_selection();
         cx.notify();
     }
 

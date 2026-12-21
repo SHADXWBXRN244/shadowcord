@@ -342,11 +342,6 @@ impl User {
                 collectibles::Nameplate::from_value(&value["collectibles"]["nameplate"])
                     .map(std::sync::Arc::new);
         }
-        if self.avatar_decoration.is_none() {
-            self.avatar_decoration =
-                collectibles::AvatarDecoration::from_value(&value["avatar_decoration_data"])
-                    .map(Box::new);
-        }
         if self.flags == 0
             && let Some(flags) = value["flags"].as_u64()
         {
@@ -3328,6 +3323,12 @@ impl Stores {
             }
             "GUILD_MEMBER_ADD" => {
                 let me = self.current_user.as_ref().map(|user| user.id);
+                if let Some(guild_id) = id(&data["guild_id"])
+                    && data["user"].is_object()
+                    && id(&data["user"]["id"]) != me
+                {
+                    self.merge_member_user(Some(guild_id), &data["user"]);
+                }
                 if me.is_some()
                     && (id(&data["user"]["id"]) == me || id(&data["user_id"]) == me)
                     && let Some(guild_id) = id(&data["guild_id"])
@@ -3342,10 +3343,13 @@ impl Stores {
                 }
             }
             "GUILD_MEMBER_UPDATE" => {
+                let me = self.current_user.as_ref().map(|user| user.id);
                 if let Some(guild) = id(&data["guild_id"]) {
                     self.member_lists.member_updated(guild, data);
+                    if data["user"].is_object() && id(&data["user"]["id"]) != me {
+                        self.merge_member_user(Some(guild), &data["user"]);
+                    }
                 }
-                let me = self.current_user.as_ref().map(|user| user.id);
                 if me.is_some()
                     && (id(&data["user"]["id"]) == me || id(&data["user_id"]) == me)
                     && let Some(guild_id) = id(&data["guild_id"])
@@ -3393,6 +3397,14 @@ impl Stores {
                 }
             }
             "MESSAGE_CREATE" => {
+                if data["state"].as_str() != Some("SENDING")
+                    && data["webhook_id"].is_null()
+                    && data["author"].is_object()
+                    && id(&data["author"]["id"])
+                        .is_some_and(|uid| self.current_user.as_ref().map(|u| u.id) != Some(uid))
+                {
+                    self.merge_user(&data["author"]);
+                }
                 self.merge_message_users(data);
                 if let Some(message) = Message::from_value(data) {
                     let me = self.current_user.as_ref().map(|user| user.id);
@@ -5244,6 +5256,9 @@ impl Stores {
         let Some(user_id) = id(&value["id"]) else {
             return;
         };
+        if self.current_user.as_ref().is_some_and(|me| me.id == user_id) {
+            return;
+        }
         if let Some(existing) = self.users.get_mut(&user_id) {
             let before = existing.clone();
             existing.enrich_from_value(value);
@@ -5619,7 +5634,9 @@ impl Stores {
                 continue;
             };
             if let Some(guild) = guild
+                && message.webhook_id.is_none()
                 && value["member"].is_object()
+                && self.members.find(guild, message.author.id).is_none()
             {
                 self.members
                     .apply_member(guild, &value["member"], Some(&value["author"]));
@@ -10098,5 +10115,284 @@ mod tests {
             stores.users.get(&40).map(|u| u.username.as_str()),
             Some("activity_member")
         );
+    }
+
+    #[test]
+    fn stale_message_and_embedded_payloads_never_override_removed_avatar_decoration() {
+        let mut stores = Stores::default();
+        stores.dispatch(
+            "READY",
+            &json!({
+                "user": {
+                    "id": "1",
+                    "username": "me",
+                    "avatar_decoration_data": { "sku_id": "100", "asset": "a_old_me" }
+                },
+                "users": [
+                    {
+                        "id": "2",
+                        "username": "bob",
+                        "avatar_decoration_data": { "sku_id": "300", "asset": "a_old_bob" }
+                    }
+                ],
+                "guilds": [{
+                    "id": "10",
+                    "properties": { "name": "srv" },
+                    "channels": [{ "id": "50", "type": 0, "name": "general", "position": 0 }],
+                    "members": [
+                        {
+                            "user": {
+                                "id": "1",
+                                "username": "me",
+                                "avatar_decoration_data": { "sku_id": "100", "asset": "a_old_me" }
+                            },
+                            "roles": [],
+                            "avatar_decoration_data": { "sku_id": "200", "asset": "a_guild_me" }
+                        },
+                        {
+                            "user": {
+                                "id": "2",
+                                "username": "bob",
+                                "avatar_decoration_data": { "sku_id": "300", "asset": "a_old_bob" }
+                            },
+                            "roles": [],
+                            "avatar_decoration_data": { "sku_id": "400", "asset": "a_guild_bob" }
+                        }
+                    ]
+                }]
+            }),
+        );
+
+        // Explicit removals arrive via USER_UPDATE and GUILD_MEMBER_UPDATE.
+        stores.dispatch(
+            "USER_UPDATE",
+            &json!({
+                "id": "1",
+                "username": "me",
+                "avatar_decoration_data": null
+            }),
+        );
+        stores.dispatch(
+            "GUILD_MEMBER_UPDATE",
+            &json!({
+                "guild_id": "10",
+                "user": { "id": "1", "username": "me", "avatar_decoration_data": null },
+                "roles": [],
+                "avatar_decoration_data": null
+            }),
+        );
+        stores.dispatch(
+            "GUILD_MEMBER_UPDATE",
+            &json!({
+                "guild_id": "10",
+                "user": { "id": "2", "username": "bob", "avatar_decoration_data": null },
+                "roles": [],
+                "avatar_decoration_data": null
+            }),
+        );
+        assert!(stores.current_user.as_ref().unwrap().avatar_decoration.is_none());
+        assert!(stores.users.get(&1).unwrap().avatar_decoration.is_none());
+        assert!(stores.users.get(&2).unwrap().avatar_decoration.is_none());
+        assert!(stores.members.get(10, 1).unwrap().avatar_decoration.is_none());
+        assert!(stores.members.get(10, 2).unwrap().avatar_decoration.is_none());
+
+        // Older history page carrying stale author and member decorations must not resurrect None.
+        stores.load_messages(
+            50,
+            &json!([
+                {
+                    "id": "1001",
+                    "channel_id": "50",
+                    "content": "older mine",
+                    "timestamp": "2026-11-11T12:00:00.000000+00:00",
+                    "author": {
+                        "id": "1",
+                        "username": "me",
+                        "avatar_decoration_data": { "sku_id": "100", "asset": "a_old_me" }
+                    },
+                    "member": {
+                        "roles": [],
+                        "avatar_decoration_data": { "sku_id": "200", "asset": "a_guild_me" }
+                    }
+                },
+                {
+                    "id": "1002",
+                    "channel_id": "50",
+                    "content": "older bob",
+                    "timestamp": "2026-11-11T12:01:00.000000+00:00",
+                    "author": {
+                        "id": "2",
+                        "username": "bob",
+                        "avatar_decoration_data": { "sku_id": "300", "asset": "a_old_bob" }
+                    },
+                    "member": {
+                        "roles": [],
+                        "avatar_decoration_data": { "sku_id": "400", "asset": "a_guild_bob" }
+                    }
+                }
+            ]),
+        );
+        assert_eq!(stores.messages[&50].len(), 2);
+
+        // Secondary embedded payloads must not resurrect None for either current_user or others.
+        for (event, uid, sku) in [
+            ("TYPING_START", "1", "100"),
+            ("TYPING_START", "2", "300"),
+            ("VOICE_STATE_UPDATE", "1", "100"),
+            ("VOICE_STATE_UPDATE", "2", "300"),
+        ] {
+            stores.dispatch(
+                event,
+                &json!({
+                    "guild_id": "10",
+                    "channel_id": "50",
+                    "user_id": uid,
+                    "member": {
+                        "user": {
+                            "id": uid,
+                            "username": if uid == "1" { "me" } else { "bob" },
+                            "avatar_decoration_data": { "sku_id": sku }
+                        },
+                        "roles": []
+                    }
+                }),
+            );
+        }
+
+        // Hydrating a member from authoritative UserStore (avatar_decoration = None) must not
+        // pull back a stale known.user.avatar_decoration.
+        let mut stale_member = stores.members.get(10, 2).unwrap().clone();
+        stale_member.user.avatar_decoration = Some(Box::new(collectibles::AvatarDecoration {
+            sku_id: 300,
+            asset: Some("a_old_bob".to_owned()),
+            expires_at: None,
+        }));
+        stores.members.upsert(10, stale_member);
+        stores.dispatch(
+            "READY_SUPPLEMENTAL",
+            &json!({
+                "guilds": [{ "id": "10", "voice_states": [] }],
+                "merged_members": [[{ "user_id": "2", "roles": [] }]]
+            }),
+        );
+
+        assert!(stores.current_user.as_ref().unwrap().avatar_decoration.is_none());
+        assert!(stores.users.get(&1).unwrap().avatar_decoration.is_none());
+        assert!(stores.users.get(&2).unwrap().avatar_decoration.is_none());
+        assert!(stores.members.get(10, 1).unwrap().avatar_decoration.is_none());
+        assert!(stores.members.get(10, 2).unwrap().avatar_decoration.is_none());
+        assert!(stores.members.get(10, 2).unwrap().user.avatar_decoration.is_none());
+
+        // Replacement via USER_UPDATE / GUILD_MEMBER_UPDATE is preserved across stale history.
+        stores.dispatch(
+            "USER_UPDATE",
+            &json!({
+                "id": "1",
+                "username": "me",
+                "avatar_decoration_data": { "sku_id": "555" }
+            }),
+        );
+        stores.dispatch(
+            "GUILD_MEMBER_UPDATE",
+            &json!({
+                "guild_id": "10",
+                "user": { "id": "1", "username": "me" },
+                "roles": [],
+                "avatar_decoration_data": { "sku_id": "777" }
+            }),
+        );
+        stores.load_messages(
+            50,
+            &json!([{
+                "id": "1000",
+                "channel_id": "50",
+                "content": "even older",
+                "timestamp": "2026-11-11T11:59:00.000000+00:00",
+                "author": {
+                    "id": "1",
+                    "username": "me",
+                    "avatar_decoration_data": { "sku_id": "100" }
+                },
+                "member": {
+                    "roles": [],
+                    "avatar_decoration_data": { "sku_id": "200" }
+                }
+            }]),
+        );
+        assert_eq!(stores.messages[&50].len(), 1);
+        assert_eq!(
+            stores
+                .current_user
+                .as_ref()
+                .and_then(|u| u.avatar_decoration.as_deref())
+                .map(|d| d.sku_id),
+            Some(555)
+        );
+        assert_eq!(
+            stores
+                .members
+                .get(10, 1)
+                .and_then(|m| m.avatar_decoration.as_ref())
+                .map(|d| d.sku_id),
+            Some(777)
+        );
+
+        // Live DM MESSAGE_CREATE from another user updates and clears their decoration, while a
+        // webhook message never overwrites it.
+        stores.dispatch(
+            "MESSAGE_CREATE",
+            &json!({
+                "id": "2001",
+                "channel_id": "99",
+                "content": "hi",
+                "timestamp": "2026-11-11T12:05:00.000000+00:00",
+                "author": {
+                    "id": "2",
+                    "username": "bob",
+                    "avatar_decoration_data": { "sku_id": "888" }
+                }
+            }),
+        );
+        assert_eq!(
+            stores
+                .users
+                .get(&2)
+                .and_then(|u| u.avatar_decoration.as_deref())
+                .map(|d| d.sku_id),
+            Some(888)
+        );
+        stores.dispatch(
+            "MESSAGE_CREATE",
+            &json!({
+                "id": "2002",
+                "channel_id": "99",
+                "content": "removed",
+                "timestamp": "2026-11-11T12:06:00.000000+00:00",
+                "author": {
+                    "id": "2",
+                    "username": "bob",
+                    "avatar_decoration_data": null
+                }
+            }),
+        );
+        assert!(stores.users.get(&2).unwrap().avatar_decoration.is_none());
+        stores.dispatch(
+            "MESSAGE_CREATE",
+            &json!({
+                "id": "2003",
+                "channel_id": "50",
+                "webhook_id": "9001",
+                "content": "hook",
+                "timestamp": "2026-11-11T12:07:00.000000+00:00",
+                "author": {
+                    "id": "2",
+                    "username": "Hook",
+                    "bot": true,
+                    "discriminator": "0000",
+                    "avatar_decoration_data": { "sku_id": "999" }
+                }
+            }),
+        );
+        assert!(stores.users.get(&2).unwrap().avatar_decoration.is_none());
     }
 }

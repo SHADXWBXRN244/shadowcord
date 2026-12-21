@@ -6108,7 +6108,11 @@ impl Root {
                 // A Shop picture likewise: the Shop page is the main view's own drawing, and its fifty pictures each
                 // rebuilt the sidebar, the header and the rest beside it.
                 let picker_only = crate::net::is_picker_image(&key);
-                let shop = key.starts_with("shop:img:") && self.shop_active();
+                let shop = key.starts_with("shop:img:")
+                    && self.shop_active()
+                    && self.profile_editor.is_none()
+                    && self.full_profile.is_none()
+                    && self.profile.is_none();
                 self.images.insert(key, image);
                 if network_back {
                     // Pictures resting after the failures go out again as the views draw them.
@@ -18016,7 +18020,7 @@ impl Root {
                                                     }),
                                                 )
                                                 .children(self.chat_avatar_decoration(
-                                                    &message.author,
+                                                    message,
                                                     playing,
                                                     format!("chat-deco-{id}"),
                                                     cx,

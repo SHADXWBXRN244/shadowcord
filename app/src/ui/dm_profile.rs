@@ -838,6 +838,14 @@ impl Root {
                         .and_then(|channel| self.stores.dm_recipient(channel))
                         .is_some_and(|recipient| recipient.id == user)
             }
+            crate::inline::PROFILE_EDITOR => {
+                self.profile_editor.is_some()
+                    && self
+                        .stores
+                        .current_user
+                        .as_ref()
+                        .is_some_and(|me| me.id == user)
+            }
             _ => false,
         }
     }

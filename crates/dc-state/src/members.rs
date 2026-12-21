@@ -247,9 +247,6 @@ impl GuildMembers {
                 if member.user.nameplate.is_none() {
                     member.user.nameplate = known.user.nameplate.clone();
                 }
-                if member.user.avatar_decoration.is_none() {
-                    member.user.avatar_decoration = known.user.avatar_decoration.clone();
-                }
                 if member.user.tag.is_none() {
                     member.user.tag = known.user.tag.clone();
                 }

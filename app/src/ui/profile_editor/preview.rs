@@ -358,7 +358,6 @@ impl Root {
         let (name, pronouns, bio) = (open.name.clone(), open.pronouns.clone(), open.bio.clone());
         let preview_pronouns = open.preview_pronouns().to_owned();
         let preview_bio = open.preview_bio().to_owned();
-        let username = user.username.clone();
         let width = geometry.profile_width;
         let pad = geometry.card_padding();
         let avatar_size = geometry.avatar_size();
@@ -905,6 +904,35 @@ impl Root {
                 .into_any_element()
         };
         let show_pronouns_dot = !nitro || !preview_pronouns.is_empty();
+        // Module 927071 `uL` / `uR` (465829 `v`): `DiscordTag` (297413, `forceUsername: true`) inside
+        // `usernameAndPronounsRow_C2XpHA` (`user-select: text`), obeying Streamer Mode's `hidePersonalInformation`.
+        let (shown_username, username_concealed) = self.profile_username(user);
+        let username_el = self.streamer_tip(
+            format!("profile-editor-username-streamer-{}", user.id),
+            username_concealed,
+            self.profile_selectable(
+                (user.id, crate::inline::PROFILE_EDITOR),
+                crate::inline::PROFILE_USERNAME,
+                shown_username.clone(),
+                tinted_text(
+                    shown_username,
+                    14.,
+                    18.,
+                    400.,
+                    palette.token("--text-strong"),
+                ),
+                cx,
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if this.profile_editor_inline_focused(window, cx) {
+                        window.blur(cx);
+                    }
+                }),
+            ),
+            cx,
+        );
         let handle_row = div()
             .flex()
             .flex_wrap()
@@ -912,13 +940,7 @@ impl Root {
             .gap_x(px(6.))
             .gap_y(px(4.))
             .when(!nitro, |this| this.min_h(px(24.)).mt(px(3.)))
-            .child(tinted_text(
-                username,
-                14.,
-                18.,
-                400.,
-                palette.token("--text-strong"),
-            ))
+            .child(username_el)
             .when(show_pronouns_dot, |row| {
                 row.child(
                     div()
@@ -3026,6 +3048,241 @@ mod tests {
             root.read_with(&vcx, |root, _| {
                 assert!(root.avatar_hovered("profile-editor-tile-decoration"));
             });
+        });
+    }
+
+    #[cfg(feature = "capture")]
+    fn drag_editor_username(
+        root: &gpui::Entity<crate::ui::Root>,
+        user_id: u64,
+        vcx: &mut gpui::VisualTestContext,
+    ) -> (gpui::Bounds<gpui::Pixels>, String) {
+        let bounds = root.read_with(vcx, |root, _| {
+            root.selection
+                .borrow()
+                .drawn_bounds(crate::inline::profile_block(
+                    user_id,
+                    crate::inline::PROFILE_EDITOR,
+                    crate::inline::PROFILE_USERNAME,
+                ))
+                .expect("profile editor username drawn")
+        });
+        let start = gpui::point(bounds.left() + gpui::px(1.), bounds.center().y);
+        let end = gpui::point(bounds.right() - gpui::px(1.), bounds.center().y);
+        vcx.simulate_mouse_move(start, None, gpui::Modifiers::none());
+        vcx.simulate_mouse_down(start, gpui::MouseButton::Left, gpui::Modifiers::none());
+        vcx.simulate_mouse_move(end, Some(gpui::MouseButton::Left), gpui::Modifiers::none());
+        vcx.simulate_mouse_up(end, gpui::MouseButton::Left, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        let selected = root.read_with(vcx, |root, _| root.selected_text());
+        (bounds, selected)
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn main_profile_username_can_be_highlighted_copied_and_right_clicked() {
+        with_editor_window(|root, mut vcx| {
+            let (bounds, selected) = drag_editor_username(&root, 42, &mut vcx);
+            assert_eq!(selected, "tester");
+            vcx.simulate_keystrokes("ctrl-c");
+            assert_eq!(
+                vcx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("tester"),
+                "Ctrl+C must copy the highlighted username from the Main Profile preview"
+            );
+
+            // Right-clicking the highlighted username opens Text Actions with the selection.
+            let at = gpui::point(bounds.left() + gpui::px(6.), bounds.center().y);
+            vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+            vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+            vcx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+            vcx.run_until_parked();
+            root.read_with(&vcx, |root, _| {
+                let open = root.context.open.as_ref().expect("text actions menu opened");
+                assert!(matches!(open.target, crate::ui::context_menu::Target::TextSelection));
+                assert_eq!(root.context.text_selection_target.as_deref(), Some("tester"));
+            });
+
+            // Closing the editor clears the selection so stale text cannot be copied afterward.
+            root.update(&mut vcx, |root, cx| root.close_profile_editor(cx));
+            vcx.run_until_parked();
+            root.read_with(&vcx, |root, _| {
+                assert_eq!(root.selected_text(), "");
+                assert!(root.selection.borrow().anchor().is_none());
+            });
+        });
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn profile_editor_username_respects_streamer_mode_privacy() {
+        const USER: u64 = 990_042;
+        with_editor_window(|root, mut vcx| {
+            crate::notifications::set_switch("streaming_enable_streamer_mode", true, Some(USER));
+            crate::notifications::set_switch(
+                "streamer_mode_hide_personal_information",
+                true,
+                Some(USER),
+            );
+            root.update(&mut vcx, |root, cx| {
+                root.stores.dispatch(
+                    "READY",
+                    &serde_json::json!({
+                        "user": {
+                            "id": USER.to_string(),
+                            "username": "passive_platypus_28347",
+                            "discriminator": "0",
+                            "global_name": "CC",
+                            "premium_type": 2
+                        },
+                        "guilds": [],
+                        "private_channels": [],
+                        "user_settings_proto": ""
+                    }),
+                );
+                root.open_profile_editor(cx);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+
+            let (_, selected) = drag_editor_username(&root, USER, &mut vcx);
+            assert_eq!(selected, "p\u{2026}");
+            vcx.simulate_keystrokes("ctrl-c");
+            assert_eq!(
+                vcx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("p\u{2026}"),
+                "Streamer Mode with Hide Personal Information must conceal the copied username"
+            );
+
+            crate::notifications::set_switch("streaming_enable_streamer_mode", false, Some(USER));
+            crate::notifications::set_switch(
+                "streamer_mode_hide_personal_information",
+                false,
+                Some(USER),
+            );
+        });
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn profile_editor_username_selection_preserves_editable_fields_and_server_profiles() {
+        with_editor_window(|root, mut vcx| {
+            root.update(&mut vcx, |root, cx| {
+                let nickname = dc_state::permissions::CHANGE_NICKNAME.to_string();
+                root.stores.dispatch(
+                    "GUILD_CREATE",
+                    &serde_json::json!({
+                        "id": "700", "name": "Server", "owner_id": "1", "channels": [],
+                        "members": [{"user": {"id": "42", "username": "tester"}, "nick": "ServerNick", "roles": []}],
+                        "roles": [{"id": "700", "name": "@everyone", "position": 0, "permissions": nickname}],
+                    }),
+                );
+                cx.notify();
+            });
+            vcx.run_until_parked();
+
+            // Focusing an editable field (display name) still edits and copies its own selection.
+            vcx.update(|window, cx| {
+                use gpui::Focusable as _;
+                let name = root.read(cx).profile_editor.as_ref().unwrap().name.clone();
+                let focus = name.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+                name.update(cx, |editor, _| {
+                    editor.set_text("EditedName");
+                });
+            });
+            vcx.run_until_parked();
+            vcx.simulate_keystrokes("ctrl-a");
+            vcx.simulate_keystrokes("ctrl-c");
+            assert_eq!(
+                vcx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("EditedName"),
+                "Ctrl+C in a focused inline field must copy that field's selection"
+            );
+
+            // Committing the inline edit blurs the window; highlighting and copying the username must still work.
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+            let (_, selected) = drag_editor_username(&root, 42, &mut vcx);
+            assert_eq!(selected, "tester");
+            vcx.simulate_keystrokes("ctrl-c");
+            assert_eq!(
+                vcx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("tester"),
+                "Ctrl+C must still copy the username after an inline editor blurs the window"
+            );
+
+            // Keyboard-focusing bio clears the username selection so bio keeps its own Ctrl+C routing.
+            vcx.update(|window, cx| {
+                use gpui::Focusable as _;
+                let bio = root.read(cx).profile_editor.as_ref().unwrap().bio.clone();
+                let focus = bio.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+                bio.update(cx, |editor, _| {
+                    editor.set_text("My bio text");
+                });
+            });
+            vcx.run_until_parked();
+            root.read_with(&vcx, |root, _| {
+                assert_eq!(root.selected_text(), "");
+            });
+            vcx.simulate_keystrokes("ctrl-a");
+            vcx.simulate_keystrokes("ctrl-c");
+            assert_eq!(
+                vcx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("My bio text"),
+                "focusing bio must clear the preview username selection so Ctrl+C copies bio text"
+            );
+
+            // Dragging the username while bio is focused blurs bio and copies the username.
+            let (_, selected) = drag_editor_username(&root, 42, &mut vcx);
+            assert_eq!(selected, "tester");
+            assert!(
+                !vcx.update(|window, cx| root.read(cx).profile_editor_inline_focused(window, cx)),
+                "dragging the username must blur the previously focused inline editor"
+            );
+            vcx.simulate_keystrokes("ctrl-c");
+            assert_eq!(
+                vcx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("tester"),
+                "Ctrl+C must copy the username dragged while an inline editor was focused"
+            );
+
+            // Switching to a Server Profile clears the stale selection,
+            // and the Server Profile preview also supports highlighting and copying the username.
+            root.update(&mut vcx, |root, cx| {
+                root.profile_editor_select_guild(Some(700), cx);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            root.read_with(&vcx, |root, _| {
+                assert_eq!(root.selected_text(), "");
+                let open = root.profile_editor.as_ref().unwrap();
+                assert_eq!(open.guild, Some(700));
+            });
+
+            let (_, server_selected) = drag_editor_username(&root, 42, &mut vcx);
+            assert_eq!(server_selected, "tester");
+            vcx.simulate_keystrokes("ctrl-c");
+            assert_eq!(
+                vcx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("tester"),
+                "Server Profile preview must also support highlighting and copying own username"
+            );
         });
     }
 }

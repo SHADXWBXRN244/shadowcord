@@ -179,11 +179,12 @@ pub const PROFILE_BLOCK_OFFSET: u32 = 0x4800_0000;
 pub const PROFILE_SURFACE_STRIDE: u32 = 0x1000;
 /// The surface of [`PROFILE_BLOCK_OFFSET`].
 pub const PROFILE_SCOPE: u8 = 6;
-/// The profile surfaces: the full profile, the popout, the DM side panel and the bot profile.
+/// The profile surfaces: the full profile, the popout, the DM side panel, the bot profile and the profile editor.
 pub const PROFILE_MODAL: u32 = 0;
 pub const PROFILE_POPOUT: u32 = 1;
 pub const PROFILE_DM: u32 = 2;
 pub const PROFILE_BOT: u32 = 3;
+pub const PROFILE_EDITOR: u32 = 4;
 /// The selectable parts of a profile, in reading order: the custom status (in the header, before the names; its
 /// lines under an emoji are the next field), the display name, the username, the pronouns, the bio's blocks from
 /// [`PROFILE_BIO`] and the connections' account names from [`PROFILE_CONNECTION`].
@@ -4274,8 +4275,8 @@ mod tests {
     fn a_profile_is_a_document_per_person_and_surface() {
         use super::{
             COMMAND_POPOUT_BLOCK_OFFSET, COMMAND_POPOUT_SCOPE, PROFILE_BIO, PROFILE_DM,
-            PROFILE_MODAL, PROFILE_NAME, PROFILE_POPOUT, PROFILE_SCOPE, block_scope,
-            profile_block, profile_surface, same_document,
+            PROFILE_EDITOR, PROFILE_MODAL, PROFILE_NAME, PROFILE_POPOUT, PROFILE_SCOPE,
+            PROFILE_USERNAME, block_scope, profile_block, profile_surface, same_document,
         };
         assert_eq!(block_scope(COMMAND_POPOUT_BLOCK_OFFSET), COMMAND_POPOUT_SCOPE);
         let name = profile_block(1, PROFILE_MODAL, PROFILE_NAME);
@@ -4284,12 +4285,16 @@ mod tests {
             block_scope(profile_block(1, PROFILE_DM, PROFILE_BIO + 40).1),
             PROFILE_SCOPE
         );
+        let editor_username = profile_block(1, PROFILE_EDITOR, PROFILE_USERNAME);
+        assert_eq!(block_scope(editor_username.1), PROFILE_SCOPE);
+        assert_eq!(profile_surface(editor_username), Some((1, PROFILE_EDITOR)));
         assert_eq!(profile_surface(name), Some((1, PROFILE_MODAL)));
         assert_eq!(profile_surface((1, COMMAND_POPOUT_BLOCK_OFFSET)), None);
         assert!(same_document(name, profile_block(1, PROFILE_MODAL, PROFILE_BIO)));
         // Another person, the same person on another surface, and the chat are other documents.
         assert!(!same_document(name, profile_block(2, PROFILE_MODAL, PROFILE_BIO)));
         assert!(!same_document(name, profile_block(1, PROFILE_POPOUT, PROFILE_BIO)));
+        assert!(!same_document(name, editor_username));
         assert!(!same_document(name, (1, 0)));
     }
 

@@ -815,12 +815,48 @@ impl Root {
         if super::plugin_hooks::declutter::hides_avatar_decoration() {
             return None;
         }
+        // Module 854627 / 215689: resolve global decoration from UserStore rather than a
+        // message or member-list snapshot, then apply any guild override from GuildMemberStore.
+        let current = self
+            .stores
+            .current_user
+            .as_ref()
+            .filter(|me| me.id == user.id)
+            .or_else(|| self.stores.users.get(&user.id))
+            .unwrap_or(user);
         let member = guild.and_then(|guild| self.stores.members.get(guild, user.id));
         AvatarDecoration::equipped(
-            user.avatar_decoration.as_deref(),
+            current.avatar_decoration.as_deref(),
             member.and_then(|member| member.avatar_decoration.as_ref()),
             chrono::Utc::now().timestamp_millis() as f64,
         )
+    }
+
+    fn message_decoration_guild(&self, message: &dc_state::Message) -> Option<Id> {
+        if self
+            .stores
+            .private_channels
+            .iter()
+            .any(|dm| dm.id == message.channel_id)
+        {
+            return None;
+        }
+        self.stores
+            .guild_of_channel(message.channel_id)
+            .map(|guild| guild.id)
+            .or(self.guild)
+    }
+
+    /// Equipped Discord avatar decoration for a chat message, preserving webhook identities
+    /// without inheriting a real user's decoration or guild override.
+    pub(super) fn message_equipped_decoration<'a>(
+        &'a self,
+        message: &'a dc_state::Message,
+    ) -> Option<&'a AvatarDecoration> {
+        if message.webhook_id.is_some() {
+            return None;
+        }
+        self.equipped_decoration_in(&message.author, self.message_decoration_guild(message))
     }
 
     pub(super) fn guild_avatar_source_in(
@@ -1055,7 +1091,7 @@ impl Root {
             if self.settings.is_some() {
                 users.insert((me.id, Size::SettingsProfile));
             }
-            if let Some(open) = self.profile_editor.as_ref() {
+            if self.profile_editor.is_some() {
                 for size in [
                     Size::Modal,
                     Size::ModalCompact,
@@ -1066,10 +1102,17 @@ impl Root {
                     users.insert((me.id, size));
                 }
                 let edited = self.profile_editor_user();
-                members.push((
-                    me.id,
-                    self.equipped_decoration_in(&edited, open.guild).cloned(),
-                ));
+                let edited_deco = (!super::plugin_hooks::declutter::hides_avatar_decoration())
+                    .then(|| {
+                        AvatarDecoration::equipped(
+                            edited.avatar_decoration.as_deref(),
+                            None,
+                            chrono::Utc::now().timestamp_millis() as f64,
+                        )
+                    })
+                    .flatten()
+                    .cloned();
+                members.push((me.id, edited_deco));
             }
         }
         if self.guild.is_none() {
@@ -1396,13 +1439,19 @@ impl Root {
     /// the message group is hovered or `AlwaysAnimate::Icons` is enabled.
     pub(super) fn chat_avatar_decoration(
         &self,
-        user: &User,
+        message: &dc_state::Message,
         playing: bool,
         tile_key: String,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let decor = super::plugin_hooks::decor_decoration(user.id);
-        let equipped = decor.is_none().then(|| self.equipped_decoration(user)).flatten();
+        if message.webhook_id.is_some() {
+            return None;
+        }
+        let decor = super::plugin_hooks::decor_decoration(message.author.id);
+        let equipped = decor
+            .is_none()
+            .then(|| self.message_equipped_decoration(message))
+            .flatten();
         if decor.is_none() && equipped.is_none() {
             return None;
         }
@@ -3006,5 +3055,278 @@ mod tests {
             mcomposed.get_pixel(mpad + 100, mpad + 100).0,
             [40, 80, 160, 255]
         );
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod chat_decoration_tests {
+    use super::*;
+    use crate::net::request_channel;
+    use serde_json::json;
+
+    fn solid_png(shade: u8) -> Arc<Image> {
+        let pixels = RgbaImage::from_pixel(16, 16, Rgba([shade, shade, shade, 255]));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        pixels
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        Arc::new(Image::from_bytes(gpui::ImageFormat::Png, bytes.into_inner()))
+    }
+
+    #[test]
+    fn removing_and_replacing_avatar_decoration_updates_visible_messages_history_scopes_and_webhooks() {
+        super::super::jump::first_page_tests::with_window(|app| {
+            let (requests, _queue) = request_channel();
+            let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+            let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+
+            let me_id: Id = 1;
+            let other_id: Id = 14;
+            let guild_a: Id = 100;
+            let guild_b: Id = 200;
+            let ch_a: Id = 32;
+            let ch_b: Id = 33;
+            let dm_ch: Id = 501;
+
+            root.update(cx, |root, cx| {
+                // Seed static decoration images so `chat_avatar_decoration` renders an element
+                // whenever a decoration is equipped.
+                for (sku, shade) in [(111, 50), (222, 100), (333, 150), (444, 200)] {
+                    root.images
+                        .insert(format!("avatar-decoration:{sku}"), solid_png(shade));
+                }
+
+                root.stores.dispatch(
+                    "READY",
+                    &json!({
+                        "user": {
+                            "id": me_id.to_string(),
+                            "username": "me",
+                            "avatar_decoration_data": { "sku_id": "111", "asset": "a_global_old" }
+                        },
+                        "guilds": [
+                            {
+                                "id": guild_a.to_string(),
+                                "properties": { "name": "Alpha", "owner_id": me_id.to_string() },
+                                "roles": [{ "id": guild_a.to_string(), "name": "@everyone", "permissions": "3072" }],
+                                "channels": [{ "id": ch_a.to_string(), "type": 0, "name": "chat-a", "position": 0 }],
+                                "members": [{
+                                    "user": {
+                                        "id": me_id.to_string(),
+                                        "username": "me",
+                                        "avatar_decoration_data": { "sku_id": "111", "asset": "a_global_old" }
+                                    },
+                                    "roles": []
+                                }]
+                            },
+                            {
+                                "id": guild_b.to_string(),
+                                "properties": { "name": "Beta", "owner_id": me_id.to_string() },
+                                "roles": [{ "id": guild_b.to_string(), "name": "@everyone", "permissions": "3072" }],
+                                "channels": [{ "id": ch_b.to_string(), "type": 0, "name": "chat-b", "position": 0 }],
+                                "members": [{
+                                    "user": {
+                                        "id": me_id.to_string(),
+                                        "username": "me",
+                                        "avatar_decoration_data": { "sku_id": "111", "asset": "a_global_old" }
+                                    },
+                                    "roles": [],
+                                    "avatar_decoration_data": { "sku_id": "222", "asset": "a_guild_b" }
+                                }]
+                            }
+                        ],
+                        "private_channels": [{
+                            "id": dm_ch.to_string(),
+                            "type": 1,
+                            "recipients": [{ "id": other_id.to_string(), "username": "other" }]
+                        }]
+                    }),
+                );
+
+                // Already-visible messages in Guild A, Guild B, and DM carrying the old decoration
+                // on `message.author`, plus a webhook message.
+                let own_msg = |id: &str, ch: Id, text: &str| {
+                    json!({
+                        "id": id,
+                        "channel_id": ch.to_string(),
+                        "content": text,
+                        "timestamp": "2026-11-11T12:00:00.000000+00:00",
+                        "author": {
+                            "id": me_id.to_string(),
+                            "username": "me",
+                            "avatar_decoration_data": { "sku_id": "111", "asset": "a_global_old" }
+                        }
+                    })
+                };
+                let webhook_msg = json!({
+                    "id": "5009",
+                    "channel_id": ch_a.to_string(),
+                    "webhook_id": "999000",
+                    "content": "from webhook",
+                    "timestamp": "2026-11-11T12:01:00.000000+00:00",
+                    "author": {
+                        "id": me_id.to_string(),
+                        "username": "Hook",
+                        "bot": true,
+                        "discriminator": "0000"
+                    }
+                });
+                root.stores.load_messages(
+                    ch_a,
+                    &json!([webhook_msg, own_msg("5001", ch_a, "visible in guild a")]),
+                );
+                root.stores
+                    .load_messages(ch_b, &json!([own_msg("5002", ch_b, "visible in guild b")]));
+                root.stores
+                    .load_messages(dm_ch, &json!([own_msg("5003", dm_ch, "visible in dm")]));
+
+                // Cache profile JSONs to verify save updates them instead of leaving stale data.
+                root.fetched.insert(
+                    format!("profile:{me_id}"),
+                    json!({
+                        "user": {
+                            "id": me_id.to_string(),
+                            "avatar_decoration_data": { "sku_id": "111" }
+                        }
+                    }),
+                );
+
+                let msg_a = root.stores.messages[&ch_a][0].clone();
+                let hook_a = root.stores.messages[&ch_a][1].clone();
+                let msg_b = root.stores.messages[&ch_b][0].clone();
+                let msg_dm = root.stores.messages[&dm_ch][0].clone();
+
+                // Initial state: global 111 in Guild A and DM, guild override 222 in Guild B, None on webhook.
+                root.guild = Some(guild_a);
+                root.channel = Some(ch_a);
+                assert_eq!(root.message_equipped_decoration(&msg_a).map(|d| d.sku_id), Some(111));
+                assert!(root.chat_avatar_decoration(&msg_a, false, "chat-deco-5001".into(), cx).is_some());
+                assert!(root.message_equipped_decoration(&hook_a).is_none());
+                assert!(root.chat_avatar_decoration(&hook_a, false, "chat-deco-5009".into(), cx).is_none());
+
+                root.guild = Some(guild_b);
+                root.channel = Some(ch_b);
+                assert_eq!(root.message_equipped_decoration(&msg_b).map(|d| d.sku_id), Some(222));
+                assert!(root.chat_avatar_decoration(&msg_b, false, "chat-deco-5002".into(), cx).is_some());
+
+                root.guild = None;
+                root.channel = Some(dm_ch);
+                assert_eq!(root.message_equipped_decoration(&msg_dm).map(|d| d.sku_id), Some(111));
+                assert!(root.chat_avatar_decoration(&msg_dm, false, "chat-deco-5003".into(), cx).is_some());
+
+                // 1. Remove account decoration in Profile Editor and commit the save.
+                root.open_profile_editor_for(None, None, cx);
+                root.profile_editor.as_mut().unwrap().pending.avatar_decoration = Some(None);
+                root.profile_editor_commit_save(&json!({ "avatar_decoration_data": null }), cx);
+                assert!(root.fetched[&format!("profile:{me_id}")]["user"]["avatar_decoration_data"].is_null());
+
+                // Already-visible messages in Guild A and DM must immediately drop the decoration,
+                // while Guild B's valid server override stays intact.
+                root.guild = Some(guild_a);
+                root.channel = Some(ch_a);
+                assert!(root.message_equipped_decoration(&msg_a).is_none());
+                assert!(root.chat_avatar_decoration(&msg_a, false, "chat-deco-5001".into(), cx).is_none());
+
+                root.guild = None;
+                root.channel = Some(dm_ch);
+                assert!(root.message_equipped_decoration(&msg_dm).is_none());
+                assert!(root.chat_avatar_decoration(&msg_dm, false, "chat-deco-5003".into(), cx).is_none());
+
+                root.guild = Some(guild_b);
+                root.channel = Some(ch_b);
+                assert_eq!(root.message_equipped_decoration(&msg_b).map(|d| d.sku_id), Some(222));
+                assert!(root.chat_avatar_decoration(&msg_b, false, "chat-deco-5002".into(), cx).is_some());
+
+                // 2. Load older history carrying stale author & member decoration data.
+                root.stores.load_messages(
+                    ch_a,
+                    &json!([{
+                        "id": "4001",
+                        "channel_id": ch_a.to_string(),
+                        "content": "older in guild a",
+                        "timestamp": "2026-11-11T11:00:00.000000+00:00",
+                        "author": {
+                            "id": me_id.to_string(),
+                            "username": "me",
+                            "avatar_decoration_data": { "sku_id": "111", "asset": "a_global_old" }
+                        },
+                        "member": {
+                            "roles": [],
+                            "avatar_decoration_data": { "sku_id": "555", "asset": "a_stale_member" }
+                        }
+                    }]),
+                );
+                root.stores.load_messages(
+                    dm_ch,
+                    &json!([own_msg("4003", dm_ch, "older in dm")]),
+                );
+                let older_a = root.stores.messages[&ch_a][0].clone();
+                let older_dm = root.stores.messages[&dm_ch][0].clone();
+                assert!(root.stores.current_user.as_ref().unwrap().avatar_decoration.is_none());
+                assert!(root.stores.members.get(guild_a, me_id).unwrap().avatar_decoration.is_none());
+
+                root.guild = Some(guild_a);
+                root.channel = Some(ch_a);
+                assert!(root.message_equipped_decoration(&older_a).is_none());
+                assert!(root.chat_avatar_decoration(&older_a, false, "chat-deco-4001".into(), cx).is_none());
+                root.guild = None;
+                root.channel = Some(dm_ch);
+                assert!(root.message_equipped_decoration(&older_dm).is_none());
+                assert!(root.chat_avatar_decoration(&older_dm, false, "chat-deco-4003".into(), cx).is_none());
+
+                // 3. Replace account decoration with SKU 333 via Profile Editor save.
+                root.profile_editor.as_mut().unwrap().pending.avatar_decoration = Some(Some(333));
+                root.profile_editor_commit_save(
+                    &json!({ "avatar_decoration_data": { "sku_id": "333", "asset": "a_new_global" } }),
+                    cx,
+                );
+                root.guild = Some(guild_a);
+                root.channel = Some(ch_a);
+                assert_eq!(root.message_equipped_decoration(&msg_a).map(|d| d.sku_id), Some(333));
+                assert_eq!(root.message_equipped_decoration(&older_a).map(|d| d.sku_id), Some(333));
+                assert!(root.chat_avatar_decoration(&older_a, false, "chat-deco-4001".into(), cx).is_some());
+                root.guild = None;
+                root.channel = Some(dm_ch);
+                assert_eq!(root.message_equipped_decoration(&msg_dm).map(|d| d.sku_id), Some(333));
+                assert_eq!(root.message_equipped_decoration(&older_dm).map(|d| d.sku_id), Some(333));
+                // Guild B override still wins over account replacement.
+                root.guild = Some(guild_b);
+                root.channel = Some(ch_b);
+                assert_eq!(root.message_equipped_decoration(&msg_b).map(|d| d.sku_id), Some(222));
+
+                // 4. Remove Guild B server override in Per-Server Profile Editor -> falls back to 333.
+                root.fetched.insert(
+                    format!("profile:{me_id}"),
+                    json!({
+                        "guild_member_profile": { "guild_id": guild_b.to_string() },
+                        "guild_member": {
+                            "avatar_decoration_data": { "sku_id": "222" }
+                        }
+                    }),
+                );
+                root.open_profile_editor_for(Some(guild_b), None, cx);
+                root.profile_editor.as_mut().unwrap().pending.avatar_decoration = Some(None);
+                root.profile_editor_commit_save(&json!({ "avatar_decoration_data": null }), cx);
+                assert!(
+                    root.fetched[&format!("profile:{me_id}")]["guild_member"]["avatar_decoration_data"]
+                        .is_null()
+                );
+                assert_eq!(root.message_equipped_decoration(&msg_b).map(|d| d.sku_id), Some(333));
+
+                // 5. Replace Guild B override with SKU 444 even when member is absent from store.
+                root.stores.members.remove(guild_b, me_id);
+                root.profile_editor.as_mut().unwrap().pending.avatar_decoration = Some(Some(444));
+                root.profile_editor_commit_save(
+                    &json!({ "avatar_decoration_data": { "sku_id": "444", "asset": "a_guild_b_new" } }),
+                    cx,
+                );
+                assert_eq!(root.message_equipped_decoration(&msg_b).map(|d| d.sku_id), Some(444));
+                root.guild = Some(guild_a);
+                root.channel = Some(ch_a);
+                assert_eq!(root.message_equipped_decoration(&msg_a).map(|d| d.sku_id), Some(333));
+                assert!(root.message_equipped_decoration(&hook_a).is_none());
+                assert!(root.chat_avatar_decoration(&hook_a, false, "chat-deco-5009".into(), cx).is_none());
+            });
+        });
     }
 }
