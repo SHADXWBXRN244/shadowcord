@@ -251,18 +251,32 @@ impl Root {
             _ => return,
         };
         if let Some(channel) = channel {
+            let deleted = |target| match event {
+                "MESSAGE_DELETE" => id(&data["id"]) == Some(target),
+                "MESSAGE_DELETE_BULK" => data["ids"]
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().any(|value| id(value) == Some(target))),
+                _ => true,
+            };
             self.composer_draft.replies.forget(
                 &mut self.replying,
                 &mut self.reply_ping,
                 channel,
-                |target| match event {
-                    "MESSAGE_DELETE" => id(&data["id"]) == Some(target),
-                    "MESSAGE_DELETE_BULK" => data["ids"]
-                        .as_array()
-                        .is_some_and(|ids| ids.iter().any(|value| id(value) == Some(target))),
-                    _ => true,
-                },
+                deleted,
             );
+            // PendingReplyStore (module 853145) is keyed by channel: a view beside the chat has a reply of its own.
+            for side in self.side_views_mut() {
+                if side.channel == channel
+                    && side
+                        .draft
+                        .replying
+                        .as_ref()
+                        .is_some_and(|reply| deleted(reply.id))
+                {
+                    side.draft.replying = None;
+                    side.draft.reply_ping = true;
+                }
+            }
         }
     }
 

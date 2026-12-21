@@ -1061,21 +1061,22 @@ impl Root {
         self.close_dm_with(channel, false, cx);
     }
 
-    /// `closePrivateChannel(id, _, silent)`: the channel goes at once, then the service is told (`silent` leaves a group
-    /// without a system message).
+    /// `closePrivateChannel(id, _, silent)` (module 308528): a local `CHANNEL_DELETE` makes every store forget the
+    /// channel at once (the DM in view gives way to Friends, a call in it ends), then the service is told (`silent`
+    /// leaves a group without a system message).
     pub(super) fn close_dm_with(&mut self, channel: Id, silent: bool, cx: &mut Context<Self>) {
         // Not in the pinned client: RelationshipNotifier keeps quiet about a group you leave.
         super::plugin_hooks::relationship_removed_by_you(None, None, Some(channel));
         if self.hovered_dm == Some(channel) {
             self.hovered_dm = None;
         }
-        self.stores
-            .private_channels
-            .retain(|known| known.id != channel);
-        super::last_channel::forget_dm(channel);
-        if self.channel == Some(channel) && self.guild.is_none() {
-            self.select_home(None);
-        }
+        self.update(
+            crate::net::Update::Dispatch {
+                name: "CHANNEL_DELETE".to_owned(),
+                data: serde_json::json!({"id": channel.to_string()}),
+            },
+            cx,
+        );
         let _ = self.requests.send(crate::net::Request::Rest {
             key: None,
             method: wreq::Method::DELETE,

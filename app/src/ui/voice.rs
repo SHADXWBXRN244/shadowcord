@@ -642,7 +642,7 @@ impl Root {
 
     /// Ends the call here; `tell` sends the voice state that leaves the channel.
     #[track_caller]
-    fn end_voice(&mut self, tell: bool, cx: &mut Context<Self>) {
+    pub(super) fn end_voice(&mut self, tell: bool, cx: &mut Context<Self>) {
         // Which path ended the call: a stream that dropped with it was otherwise unexplained in the log.
         if self.call.is_some() {
             info!(at = %std::panic::Location::caller(), tell, "voice call ended");

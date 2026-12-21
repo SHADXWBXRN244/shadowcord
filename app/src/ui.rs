@@ -97,6 +97,9 @@ mod conjure_workspace;
 #[cfg(feature = "capture")]
 mod content_demo;
 mod context_menu;
+mod deletion;
+#[cfg(all(test, feature = "capture"))]
+mod deletion_tests;
 mod desktop_tabs;
 #[cfg(feature = "capture")]
 mod crawl_reset;
@@ -317,6 +320,7 @@ mod oauth_spec;
 mod official_messages;
 mod onboarding_prompts;
 mod open_intent;
+mod outage;
 mod overlay;
 mod overlay_chat;
 mod overlay_panel;
@@ -3822,6 +3826,14 @@ impl Root {
                         cx.notify();
                     }
                 }
+                // A message's reaction picker belongs to its row (module 891522) and goes with it.
+                if let Some(picker) = self.picker.as_ref()
+                    && let picker::Target::Reaction { message, .. } = &picker.target
+                    && deletion::message_deleted(&name, &data, *message)
+                {
+                    self.picker = None;
+                    cx.notify();
+                }
                 // Not in the pinned client: the deleted row's ghost (`departure.rs`) holds the event while it runs.
                 if name == "MESSAGE_DELETE" && self.hold_message_delete(&data, cx) {
                     return;
@@ -3874,6 +3886,7 @@ impl Root {
                         // A detached window ignores arriving messages (`receive_message`), so rows do not change.
                         "MESSAGE_CREATE" => !self.window_detached(),
                         "MESSAGE_DELETE"
+                        | "MESSAGE_DELETE_BULK"
                         | "MESSAGE_UPDATE"
                         | "MESSAGE_ACK"
                         | "AUTO_MODERATION_CONTENT_DELETED" => true,
@@ -3945,6 +3958,10 @@ impl Root {
                         .map(|state| state.acked)
                 });
                 self.stores.dispatch(&name, &data);
+                // `CHANNEL_DELETE` and `THREAD_DELETE`, also those the stores send themselves (`DELETED_ENTITY_IDS`,
+                // the threads of a deleted channel).
+                let deleted = self.stores.take_deleted_channels();
+                self.channels_deleted(&deleted, cx);
                 if let Some(channel) = acked_channel {
                     self.open_channel_acked(channel, acked_before);
                 }
@@ -4014,6 +4031,9 @@ impl Root {
                 {
                     cx.notify();
                 }
+                // SelectedChannelStore (module 309010 `W`, `K`): the channel in view that can no longer be seen gives way,
+                // a thread to its parent while that can be seen, anything else to the server's default channel. Being
+                // in a call there does not keep it.
                 if matches!(
                     name.as_str(),
                     "CHANNEL_UPDATE"
@@ -4021,15 +4041,37 @@ impl Root {
                         | "GUILD_ROLE_DELETE"
                         | "GUILD_MEMBER_UPDATE"
                         | "GUILD_UPDATE"
+                        | "DELETED_ENTITY_IDS"
                 ) && let (Some(guild_id), Some(ch_id)) = (self.guild, self.channel)
-                    && !self.call.as_ref().is_some_and(|c| c.channel == ch_id)
                     && self
                         .stores
                         .guild(guild_id)
                         .is_some_and(|g| !self.can_select_guild_channel(g, ch_id))
                 {
-                    let next = self.last_channel_of(guild_id);
-                    self.select(guild_id, next);
+                    let parent = self.current_thread().map(|thread| thread.parent_id);
+                    let next = self.channel_in_place_of(guild_id, parent);
+                    self.replace_route(Some(guild_id), next);
+                    cx.notify();
+                }
+                // ChannelSectionStore (module 799704 `W`, synced with PermissionStore): the thread beside closes once it
+                // can no longer be seen, as a private thread the account was taken out of.
+                if matches!(
+                    name.as_str(),
+                    "CHANNEL_UPDATE"
+                        | "GUILD_ROLE_UPDATE"
+                        | "GUILD_ROLE_DELETE"
+                        | "GUILD_MEMBER_UPDATE"
+                        | "GUILD_UPDATE"
+                        | "DELETED_ENTITY_IDS"
+                        | "THREAD_UPDATE"
+                        | "THREAD_LIST_SYNC"
+                        | "THREAD_MEMBER_UPDATE"
+                        | "THREAD_MEMBERS_UPDATE"
+                ) && let Some(side) = self.thread_side.as_ref()
+                    && let Some(guild) = self.stores.guild_of_channel(side.channel)
+                    && !self.can_select_guild_channel(guild, side.channel)
+                {
+                    self.thread_side = None;
                     cx.notify();
                 }
                 if name == "SPOTIFY_ACCOUNT_ACCESS_TOKEN" {
@@ -4147,19 +4189,39 @@ impl Root {
                     self.soundboard.guild_delete(guild);
                     // `MemberVerificationFormStore` (60175) forgets the server's form.
                     self.onboarding_prompts.verification_forms.remove(&guild);
+                    // RTCConnectionStore (495867) ends a call in the server, in an outage too; GatewayConnectionStore
+                    // (225123) only resets its own state, so no voice state is sent.
+                    if self.call.as_ref().is_some_and(|call| call.guild == guild) {
+                        self.end_voice(false, cx);
+                    }
+                    // GuildSettingsStore (555337), in an outage too: the server's settings close.
+                    if self
+                        .server_settings
+                        .as_ref()
+                        .is_some_and(|open| open.guild == guild)
+                    {
+                        self.server_settings = None;
+                    }
+                    // The settings of a channel that went with its server close too: their layer has nothing to show
+                    // once no server holds the channel (`channel_settings_layer`). An outage keeps the channels.
+                    if let Some(open) = self.channel_settings.as_ref()
+                        && self.stores.guild_of_channel(open.channel).is_none()
+                    {
+                        self.channel_settings = None;
+                    }
                 }
                 if name == "GUILD_MEMBER_UPDATE" {
                     self.guide_member_updated(&data, cx);
                 }
-                // The server in view is gone (left, removed from it, or deleted): back to Home, as the official
-                // client goes. An outage keeps the server and the view.
+                // The server in view is gone (left, removed from it, or deleted): Friends takes its place in the
+                // history (SelectedGuildStore 967198 `p`, `bG` of 976860). An outage keeps the server and the view.
                 // A geo-restricted server (module 543897) goes from the store too, so the view leaves it.
                 if name == "GUILD_DELETE"
                     && (data["unavailable"] != true || data["geo_restricted"] == true)
                     && let Some(guild) = data["id"].as_str().and_then(|id| id.parse::<Id>().ok())
                 {
                     if self.guild == Some(guild) {
-                        self.select_home(None);
+                        self.replace_route(None, None);
                     } else {
                         let anchor = self.scroll_anchor();
                         self.rebuild_rows();
@@ -10759,15 +10821,20 @@ impl Root {
             ))
             // Guild rail activity badge (GuildMediaStateStore 34162 / 771640): green when connected,
             // dark overlay when active elsewhere (gated on server mute unless MutedServersActivityBadge is on).
-            .children(
+            // A server in an outage shows the unavailable badge instead (`hP`).
+            .children(if self.guild_unavailable(Some(id)) {
+                Some(unread_dms::render_rail_unavailable_badge(
+                    self.ui_density().rail_padding() - 2.,
+                ))
+            } else {
                 unread_dms::guild_media_badge(self.guild_media_state(id)).map(|(glyph, bg)| {
                     unread_dms::render_rail_upper_badge(
                         glyph,
                         bg,
                         self.ui_density().rail_padding() - 2.,
                     )
-                }),
-            )
+                })
+            })
     }
 
     fn rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -11959,6 +12026,7 @@ impl Root {
         let guild = self.current_guild();
         let name = guild.map(|guild| guild.name.clone()).unwrap_or_default();
         let has_banner = guild.is_some_and(|known| known.banner.is_some());
+        let unavailable = self.guild_unavailable(self.guild);
         let guild_banner = guild.and_then(|known| {
             let hash = known.banner.as_deref()?;
             let key = format!("guild-banner:{}", known.id);
@@ -12628,154 +12696,161 @@ impl Root {
                     .overflow_hidden()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .id("sidebar-rows")
-                            .track_scroll(&self.sidebar_scroll.handle)
-                            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-                            .flex_1()
-                            .min_h(px(0.))
-                            .mb(px(4.))
-                            .flex()
-                            .flex_col()
-                            .overflow_y_scroll()
-                            .when(has_banner, |list| list.child(div().flex_none().h(px(81.))))
-                            .child(
-                                div()
-                                    .relative()
-                                    .flex_none()
-                                    .flex()
-                                    .flex_col()
-                                    .when(
-                                        has_banner && settings::client_theme::active().is_none(),
-                                        |content| {
+                    // Module 232210 `renderChannelList`: a server in an outage has module 846930's placeholder in
+                    // place of its channels.
+                    .when(unavailable, |list| {
+                        list.child(outage::channel_list_placeholder(has_banner))
+                    })
+                    .when(!unavailable, |list| {
+                        list.child(
+                            div()
+                                .id("sidebar-rows")
+                                .track_scroll(&self.sidebar_scroll.handle)
+                                .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                                .flex_1()
+                                .min_h(px(0.))
+                                .mb(px(4.))
+                                .flex()
+                                .flex_col()
+                                .overflow_y_scroll()
+                                .when(has_banner, |list| list.child(div().flex_none().h(px(81.))))
+                                .child(
+                                    div()
+                                        .relative()
+                                        .flex_none()
+                                        .flex()
+                                        .flex_col()
+                                        .when(
+                                            has_banner && settings::client_theme::active().is_none(),
+                                            |content| {
+                                                content.child(
+                                                    div()
+                                                        .absolute()
+                                                        .top_0()
+                                                        .left(px(1.))
+                                                        .right_0()
+                                                        .bottom_0()
+                                                        .bg(color("--background-base-lowest")),
+                                                )
+                                            },
+                                        )
+                                        .children(channel_notice)
+                                        .children(live_now)
+                                        .child(div().flex_none().h(px(12.)))
+                                        .children(guide_rows)
+                                        .children(hub_rows)
+                                        .children(boost_row)
+                                        .when(has_events, |content| {
+                                            content.child(self.guild_events_row(cx))
+                                        })
+                                        .children(browser_row)
+                                        .children(safety_row)
+                                        .children(game_shop_row)
+                                        .when(has_boosts, |content| {
                                             content.child(
-                                                div()
-                                                    .absolute()
-                                                    .top_0()
-                                                    .left(px(1.))
-                                                    .right_0()
-                                                    .bottom_0()
-                                                    .bg(color("--background-base-lowest")),
-                                            )
-                                        },
-                                    )
-                                    .children(channel_notice)
-                                    .children(live_now)
-                                    .child(div().flex_none().h(px(12.)))
-                                    .children(guide_rows)
-                                    .children(hub_rows)
-                                    .children(boost_row)
-                                    .when(has_events, |content| {
-                                        content.child(self.guild_events_row(cx))
-                                    })
-                                    .children(browser_row)
-                                    .children(safety_row)
-                                    .children(game_shop_row)
-                                    .when(has_boosts, |content| {
-                                        content.child(
-                                            plain_row("boosts", dc_intl::tr("Server Boosts"))
-                                                .id("sidebar-boosts")
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.open_settings_section(
-                                                        dc_intl::tr("Server Boost"),
-                                                        cx,
-                                                    );
-                                                })),
-                                        )
-                                    })
-                                    .when(section_divider, |content| {
-                                        content.child(
-                                            div()
-                                                .flex_none()
-                                                .mt(px(section_divider_h - 1.))
-                                                .mx(px(space_md))
-                                                .h(px(1.))
-                                                // `.sectionDivider_ysO7Gy` (`ed1ab652`): `background-color: var(--border-subtle)`.
-                                                .bg(color("--border-subtle")),
-                                        )
-                                    })
-                                    .child(
-                                        div()
-                                            .id("sidebar-channel-list")
-                                            .flex_none()
-                                            .flex()
-                                            .flex_col()
-                                            .pt(px(rows_pt))
-                                            .on_mouse_up(
-                                                MouseButton::Right,
-                                                cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
-                                                    if let Some(guild) = this.guild {
-                                                        this.open_channel_list_menu(
-                                                            guild,
-                                                            event.position,
+                                                plain_row("boosts", dc_intl::tr("Server Boosts"))
+                                                    .id("sidebar-boosts")
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.open_settings_section(
+                                                            dc_intl::tr("Server Boost"),
                                                             cx,
                                                         );
-                                                        cx.stop_propagation();
-                                                    }
-                                                }),
+                                                    })),
                                             )
-                                            .on_drag_move::<channel_drag::ChannelDrag>(
-                                                cx.listener(
-                                                    |this,
-                                                     event: &gpui::DragMoveEvent<channel_drag::ChannelDrag>,
-                                                     _,
-                                                     cx| {
-                                                        this.channel_drag_moved(event, cx)
+                                        })
+                                        .when(section_divider, |content| {
+                                            content.child(
+                                                div()
+                                                    .flex_none()
+                                                    .mt(px(section_divider_h - 1.))
+                                                    .mx(px(space_md))
+                                                    .h(px(1.))
+                                                    // `.sectionDivider_ysO7Gy` (`ed1ab652`): `background-color: var(--border-subtle)`.
+                                                    .bg(color("--border-subtle")),
+                                            )
+                                        })
+                                        .child(
+                                            div()
+                                                .id("sidebar-channel-list")
+                                                .flex_none()
+                                                .flex()
+                                                .flex_col()
+                                                .pt(px(rows_pt))
+                                                .on_mouse_up(
+                                                    MouseButton::Right,
+                                                    cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
+                                                        if let Some(guild) = this.guild {
+                                                            this.open_channel_list_menu(
+                                                                guild,
+                                                                event.position,
+                                                                cx,
+                                                            );
+                                                            cx.stop_propagation();
+                                                        }
+                                                    }),
+                                                )
+                                                .on_drag_move::<channel_drag::ChannelDrag>(
+                                                    cx.listener(
+                                                        |this,
+                                                         event: &gpui::DragMoveEvent<channel_drag::ChannelDrag>,
+                                                         _,
+                                                         cx| {
+                                                            this.channel_drag_moved(event, cx)
+                                                        },
+                                                    ),
+                                                )
+                                                .on_drop(cx.listener(
+                                                    |this, drag: &channel_drag::ChannelDrag, _, cx| {
+                                                        this.channel_dropped(drag, cx)
                                                     },
-                                                ),
-                                            )
-                                            .on_drop(cx.listener(
-                                                |this, drag: &channel_drag::ChannelDrag, _, cx| {
-                                                    this.channel_dropped(drag, cx)
-                                                },
-                                            ))
-                                            .on_drag_move::<voice_drag::VoiceUserDrag>(
-                                                cx.listener(
-                                                    |this,
-                                                     event: &gpui::DragMoveEvent<
-                                                        voice_drag::VoiceUserDrag,
-                                                    >,
-                                                     _,
-                                                     cx| {
-                                                        this.voice_drag_moved(event, cx)
+                                                ))
+                                                .on_drag_move::<voice_drag::VoiceUserDrag>(
+                                                    cx.listener(
+                                                        |this,
+                                                         event: &gpui::DragMoveEvent<
+                                                            voice_drag::VoiceUserDrag,
+                                                        >,
+                                                         _,
+                                                         cx| {
+                                                            this.voice_drag_moved(event, cx)
+                                                        },
+                                                    ),
+                                                )
+                                                .on_drop(cx.listener(
+                                                    |this, drag: &voice_drag::VoiceUserDrag, _, cx| {
+                                                        this.voice_user_dropped(drag, cx)
                                                     },
-                                                ),
-                                            )
-                                            .on_drop(cx.listener(
-                                                |this, drag: &voice_drag::VoiceUserDrag, _, cx| {
-                                                    this.voice_user_dropped(drag, cx)
-                                                },
-                                            ))
-                                            .children(rows)
-                                            .child(div().flex_none().h(px(16.))),
-                                    ),
-                            ),
-                    )
-                    // `.scroller_ysO7Gy` (`ed1ab6525c3040dd.css`): 4px bottom margin + 16px scrollbar-track
-                    // bottom margin keeps the thumb cleanly above the floating `user_panel`.
-                    .child(self.sidebar_scroll.bar_notifying_with_bottom(weak_root, 20.))
-                    .children(self.sidebar_unread_pill(
-                        "sidebar-unread-top",
-                        self.guild.unwrap_or(0),
-                        top_bar.map(|(mentions, target)| motion::unread_bar::PillData {
-                            mentions,
-                            target,
-                        }),
-                        true,
-                        cx,
-                    ))
-                    .children(self.sidebar_unread_pill(
-                        "sidebar-unread-bottom",
-                        self.guild.unwrap_or(0),
-                        bottom_bar.map(|(mentions, target)| motion::unread_bar::PillData {
-                            mentions,
-                            target,
-                        }),
-                        false,
-                        cx,
-                    )),
+                                                ))
+                                                .children(rows)
+                                                .child(div().flex_none().h(px(16.))),
+                                        ),
+                                ),
+                        )
+                        // `.scroller_ysO7Gy` (`ed1ab6525c3040dd.css`): 4px bottom margin + 16px scrollbar-track
+                        // bottom margin keeps the thumb cleanly above the floating `user_panel`.
+                        .child(self.sidebar_scroll.bar_notifying_with_bottom(weak_root, 20.))
+                        .children(self.sidebar_unread_pill(
+                            "sidebar-unread-top",
+                            self.guild.unwrap_or(0),
+                            top_bar.map(|(mentions, target)| motion::unread_bar::PillData {
+                                mentions,
+                                target,
+                            }),
+                            true,
+                            cx,
+                        ))
+                        .children(self.sidebar_unread_pill(
+                            "sidebar-unread-bottom",
+                            self.guild.unwrap_or(0),
+                            bottom_bar.map(|(mentions, target)| motion::unread_bar::PillData {
+                                mentions,
+                                target,
+                            }),
+                            false,
+                            cx,
+                        ))
+                    }),
             )
             .when(theme_layout().is_none(), |list| {
                 list.child(
@@ -22447,6 +22522,9 @@ impl Render for Root {
                                 regions::Kind::Friends,
                                 regions::style_of(regions::Kind::Friends),
                             )
+                        } else if self.guild_unavailable(self.guild) {
+                            // Module 408593 shows the outage screen before any channel.
+                            self.guild_unavailable_view()
                         } else if self
                             .member_view
                             .as_ref()

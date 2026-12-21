@@ -2766,6 +2766,16 @@ impl GeoRestrictedGuild {
     }
 }
 
+/// A channel or thread a `CHANNEL_DELETE` or `THREAD_DELETE` removed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeletedChannel {
+    pub id: Id,
+    /// None for a DM or a group.
+    pub guild: Option<Id>,
+    /// The channel a thread was in.
+    pub parent: Option<Id>,
+}
+
 #[derive(Default)]
 pub struct Stores {
     /// Not in the pinned client: MessageLogger's `handleDelete`. While the app's plugin is on, a deleted message this
@@ -2921,13 +2931,16 @@ pub struct Stores {
     channel_guilds: HashMap<Id, Id>,
     /// Guilds the account only lurks in: their `joined_at` is null (260509 `DG`, 857071 `isLurking`).
     pub lurking_guilds: HashSet<Id>,
-    /// Guilds READY listed as `{id, unavailable: true}` (an outage) and no GUILD_CREATE has filled in yet. They keep
-    /// their place in the folders: `SortedGuildStore` (711014 `N`) drops a guild only when it is neither known nor
-    /// unavailable, so a reorder during an outage must not write them out of the account's settings.
+    /// Guilds in an outage that no GUILD_CREATE has filled in since: READY listed them as `{id, unavailable: true}`,
+    /// or a `GUILD_DELETE` with `unavailable` took them away (`GUILD_UNAVAILABLE`, GuildAvailabilityStore 919638).
+    /// They keep their place in the folders: `SortedGuildStore` (711014 `N`) drops a guild only when it is neither
+    /// known nor unavailable, so a reorder during an outage must not write them out of the account's settings.
     pub unavailable_guilds: HashSet<Id>,
     /// GeoRestrictedGuildStore (module 543897): the servers READY lists with `geo_restricted` (`CONNECTION_OPEN`'s
     /// `geoRestrictedGuilds`) and those a `GUILD_DELETE` takes away with `geo_restricted` (`GUILD_GEO_RESTRICTED`).
     pub geo_restricted_guilds: Vec<GeoRestrictedGuild>,
+    /// The channels and threads the dispatches since the last [`Stores::take_deleted_channels`] removed.
+    deleted_channels: Vec<DeletedChannel>,
     /// Current user's `merged_members` entry per guild (including unavailable stubs), so delayed
     /// `GUILD_CREATE` or partial updates preserve roles and join date.
     pub my_members_by_guild: HashMap<Id, Value>,
@@ -3237,7 +3250,14 @@ impl Stores {
                     self.unavailable_guilds.remove(&geo.id);
                     self.geo_restricted_guilds.push(geo);
                 }
-                // An outage (`unavailable`) keeps the guild; a removal drops it.
+                // An outage (`unavailable`) keeps the guild, marked unavailable until its GUILD_CREATE (module 225123
+                // sends `GUILD_UNAVAILABLE` after it, kept by GuildAvailabilityStore 919638); a removal drops it.
+                if data["unavailable"] == true
+                    && data["geo_restricted"] != true
+                    && let Some(guild) = id(&data["id"])
+                {
+                    self.unavailable_guilds.insert(guild);
+                }
                 if data["unavailable"] != true
                     && let Some(guild) = id(&data["id"])
                 {
@@ -3248,6 +3268,9 @@ impl Stores {
                     self.afk_timeouts.remove(&guild);
                     self.lurking_guilds.remove(&guild);
                 }
+                // SortedGuildStore (711014 `C`) rebuilds the tree on every `GUILD_DELETE`: a server that is gone
+                // leaves its folder and a folder left empty goes.
+                self.sort_guilds();
             }
             "SESSIONS_REPLACE" => self.sessions = Session::list(data),
             "NOTIFICATION_SETTINGS_UPDATE" => {
@@ -3422,8 +3445,11 @@ impl Stores {
                                 thread.total_message_sent = prev.total_message_sent;
                             }
                         }
-                        guild.threads.retain(|known| known.id != thread.id);
-                        if !thread.archived {
+                        // ChannelStore (734057 `J`) merges an update into the thread it knows, archived or not; a
+                        // thread it does not know is added only while active (ActiveThreadsStore 970278).
+                        if let Some(known) = guild.threads.iter_mut().find(|known| known.id == thread.id) {
+                            *known = thread;
+                        } else if !thread.archived {
                             guild.threads.push(thread);
                         }
                     }
@@ -3431,9 +3457,20 @@ impl Stores {
             }
             "THREAD_DELETE" => {
                 if let (Some(guild), Some(thread)) = (id(&data["guild_id"]), id(&data["id"]))
-                    && let Some(guild) = self.guilds.iter_mut().find(|known| known.id == guild)
+                    && let Some(known) = self.guilds.iter_mut().find(|known| known.id == guild)
                 {
-                    guild.threads.retain(|known| known.id != thread);
+                    let parent = known
+                        .threads
+                        .iter()
+                        .find(|known| known.id == thread)
+                        .map(|known| known.parent_id)
+                        .or_else(|| id(&data["parent_id"]));
+                    known.threads.retain(|known| known.id != thread);
+                    self.forget_deleted_channel(DeletedChannel {
+                        id: thread,
+                        guild: Some(guild),
+                        parent,
+                    });
                 }
             }
             "THREAD_LIST_SYNC" => {
@@ -3565,6 +3602,30 @@ impl Stores {
                     for guild in &mut self.guilds {
                         guild.channels.retain(|known| known.id != channel);
                     }
+                    // ThreadManager (444261 `handleChannelDelete`): each thread of the channel is deleted with it.
+                    let threads: Vec<(Id, Id, u64)> = self
+                        .guilds
+                        .iter()
+                        .flat_map(|guild| {
+                            guild
+                                .threads
+                                .iter()
+                                .filter(|thread| thread.parent_id == channel)
+                                .map(|thread| (guild.id, thread.id, thread.kind))
+                        })
+                        .collect();
+                    for (guild, thread, kind) in threads {
+                        self.dispatch(
+                            "THREAD_DELETE",
+                            &json!({"id": thread.to_string(), "guild_id": guild.to_string(),
+                                "parent_id": channel.to_string(), "type": kind}),
+                        );
+                    }
+                    self.forget_deleted_channel(DeletedChannel {
+                        id: channel,
+                        guild: id(&data["guild_id"]),
+                        parent: None,
+                    });
                 }
             }
             "CHANNEL_UPDATES" => {
@@ -4725,12 +4786,14 @@ impl Stores {
             .filter(|guild| !self.lurking_guilds.contains(&guild.id))
             .map(|guild| guild.id)
             .collect();
-        known.extend(
-            self.unavailable_guilds
-                .iter()
-                .copied()
-                .filter(|id| !self.lurking_guilds.contains(id)),
-        );
+        // A server in an outage after `GUILD_DELETE` is still known; one READY listed as unavailable is not.
+        let unknown: Vec<Id> = self
+            .unavailable_guilds
+            .iter()
+            .copied()
+            .filter(|id| !self.lurking_guilds.contains(id) && !known.contains(id))
+            .collect();
+        known.extend(unknown);
         let unlisted: Vec<Id> = known
             .iter()
             .copied()
@@ -5575,6 +5638,19 @@ impl Stores {
         self.channel_access.remove(&channel);
     }
 
+    /// A deleted channel or thread: ReadStateStore (218461 `ez`) forgets its read state and MessageStore (596344 `$`)
+    /// its messages; the views that show it learn of it through [`Stores::take_deleted_channels`].
+    fn forget_deleted_channel(&mut self, deleted: DeletedChannel) {
+        self.read_states.clear(deleted.id);
+        self.clear_messages(deleted.id);
+        self.deleted_channels.push(deleted);
+    }
+
+    /// The channels and threads removed since the last call, oldest first.
+    pub fn take_deleted_channels(&mut self) -> Vec<DeletedChannel> {
+        std::mem::take(&mut self.deleted_channels)
+    }
+
     /// Enforces [`StoreBudget`] retention caps across messages/windows, guild members, presences, and users without
     /// discarding currently visible channels, active guild member lists, retained message authors/mentions, voice/call
     /// participants, relationships, DM recipients, or unsent/ephemeral/message-logger entries.
@@ -5893,6 +5969,16 @@ impl Stores {
                 {
                     reply.referenced = None;
                     reply.extra.reference_deleted = true;
+                }
+            }
+        }
+        // The same store is keyed by the referenced message, so the starter of a thread a deleted message began
+        // (`THREAD_STARTER_MESSAGE`, in that thread's own list: the thread has the message's id) reads as deleted too.
+        for &message in ids {
+            for starter in self.messages.get_mut(&message).into_iter().flatten() {
+                if starter.kind == 21 && starter.reference_id == Some(message) {
+                    starter.referenced = None;
+                    starter.extra.reference_deleted = true;
                 }
             }
         }
@@ -6898,7 +6984,7 @@ mod tests {
             &json!({"guild_id": "1", "id": "9", "parent_id": "5", "name": "t2", "type": 11,
                 "thread_metadata": {"archived": true}}),
         );
-        assert!(stores.guilds[0].threads.is_empty());
+        assert!(stores.guilds[0].threads[0].archived && stores.guilds[0].threads[0].joined);
         stores.dispatch(
             "THREAD_UPDATE",
             &json!({"guild_id": "1", "id": "9", "parent_id": "5", "name": "t2", "type": 11,
@@ -9717,5 +9803,149 @@ mod tests {
             .find(|t| t.id == 200)
             .unwrap();
         assert_eq!(t2.message_count, 0);
+    }
+
+    /// Module 444261 `handleChannelDelete`: every thread of a deleted channel gets a `THREAD_DELETE`. ReadStateStore
+    /// (218461 `ez`) clears the read state of each, and MessageStore (596344 `Y`) drops the messages of every channel
+    /// that is no longer known.
+    #[test]
+    fn a_deleted_channel_takes_its_threads_read_states_and_messages() {
+        let mut stores = Stores::default();
+        stores.dispatch(
+            "READY",
+            &json!({"user": {"id": "10", "username": "me"}, "guilds": []}),
+        );
+        stores.dispatch(
+            "GUILD_CREATE",
+            &json!({"id": "1", "properties": {"name": "g", "owner_id": "2"},
+                "roles": [{"id": "1", "name": "@everyone", "permissions": "3072"}],
+                "channels": [{"id": "30", "type": 0, "name": "a", "position": 0},
+                    {"id": "40", "type": 0, "name": "b", "position": 1}],
+                "threads": [{"id": "31", "guild_id": "1", "parent_id": "30", "type": 11, "name": "t",
+                    "last_message_id": "500", "thread_metadata": {"archived": false},
+                    "member": {"id": "31", "user_id": "10", "flags": 0,
+                        "join_timestamp": "2026-11-01T00:00:00+00:00"}}]}),
+        );
+        for channel in [30, 31, 40] {
+            stores.read_states.states.insert(
+                channel,
+                read_state::ReadState {
+                    acked: 1,
+                    ..Default::default()
+                },
+            );
+            let mut sent = message(&format!("{channel}9"), "hi");
+            sent["channel_id"] = json!(channel.to_string());
+            stores
+                .messages
+                .insert(channel, vec![Message::from_value(&sent).unwrap()]);
+        }
+        stores.dispatch("CHANNEL_DELETE", &json!({"id": "30", "guild_id": "1", "type": 0}));
+        let guild = stores.guild(1).unwrap();
+        assert!(guild.threads.is_empty(), "the thread of the deleted channel goes");
+        assert!(!unread::guild_counts_uncached(&stores, guild, chrono::Utc::now()).unread);
+        for gone in [30, 31] {
+            assert!(!stores.read_states.states.contains_key(&gone));
+            assert!(!stores.read_states.latest.contains_key(&gone));
+            assert!(!stores.messages.contains_key(&gone));
+        }
+        assert!(stores.read_states.states.contains_key(&40));
+        assert!(stores.messages.contains_key(&40));
+    }
+
+    /// ChannelStore (module 734057 `J`) merges a `THREAD_UPDATE` into the thread it knows whatever `archived` says;
+    /// only the active list (970278) lets an archived thread go.
+    #[test]
+    fn an_archived_thread_stays_known_with_its_state() {
+        let mut stores = Stores::default();
+        stores.dispatch("READY", &ready());
+        stores.dispatch(
+            "THREAD_CREATE",
+            &json!({"guild_id": "2", "id": "9", "parent_id": "23", "name": "t", "type": 11,
+                "thread_metadata": {"archived": false}}),
+        );
+        stores.dispatch(
+            "THREAD_UPDATE",
+            &json!({"guild_id": "2", "id": "9", "parent_id": "23", "name": "t2", "type": 11,
+                "thread_metadata": {"archived": true, "locked": true}}),
+        );
+        let thread = stores.guild(2).unwrap().threads.iter().find(|t| t.id == 9);
+        assert!(thread.is_some_and(|t| t.archived && t.locked && t.name == "t2"));
+        // A thread this client never knew does not arrive archived.
+        stores.dispatch(
+            "THREAD_UPDATE",
+            &json!({"guild_id": "2", "id": "10", "parent_id": "23", "name": "u", "type": 11,
+                "thread_metadata": {"archived": true}}),
+        );
+        assert!(!stores.guild(2).unwrap().threads.iter().any(|t| t.id == 10));
+    }
+
+    /// ReferencedMessageStore (module 9842 `O`): a deleted message is marked deleted wherever it is referenced, so the
+    /// starter row of the thread it began reads "Original message was deleted" (module 117096).
+    #[test]
+    fn a_deleted_thread_start_marks_the_starter_inside_the_thread() {
+        let mut stores = Stores::default();
+        stores.dispatch("READY", &ready());
+        let original = message("40", "the start");
+        let starter = json!({"id": "41", "channel_id": "40", "type": 21, "content": "", "flags": 0,
+            "timestamp": "2026-11-07T18:59:00.000000+00:00",
+            "author": {"id": "10", "username": "me", "discriminator": "0"},
+            "message_reference": {"message_id": "40", "channel_id": "23", "guild_id": "2"},
+            "referenced_message": original.clone()});
+        stores
+            .messages
+            .insert(23, vec![Message::from_value(&original).unwrap()]);
+        stores
+            .messages
+            .insert(40, vec![Message::from_value(&starter).unwrap()]);
+        stores.dispatch(
+            "MESSAGE_DELETE",
+            &json!({"id": "40", "channel_id": "23", "guild_id": "2"}),
+        );
+        let kept = &stores.messages[&40][0];
+        assert!(kept.referenced.is_none());
+        assert!(kept.extra.reference_deleted);
+    }
+
+    /// `GUILD_DELETE` with `unavailable` is followed by `GUILD_UNAVAILABLE` (module 225123), which
+    /// GuildAvailabilityStore (919638) keeps until the server's `GUILD_CREATE`.
+    #[test]
+    fn an_outage_marks_the_server_unavailable_until_it_returns() {
+        let mut stores = Stores::default();
+        stores.dispatch("READY", &ready());
+        stores.dispatch("GUILD_DELETE", &json!({"id": "2", "unavailable": true}));
+        assert!(stores.guild(2).is_some());
+        assert!(stores.unavailable_guilds.contains(&2));
+        stores.dispatch(
+            "GUILD_CREATE",
+            &json!({"id": "2", "properties": {"name": "back"}, "channels": []}),
+        );
+        assert!(!stores.unavailable_guilds.contains(&2));
+    }
+
+    /// SortedGuildStore (module 711014) rebuilds the tree on every `GUILD_DELETE`: a removed server leaves its folder,
+    /// a folder left empty goes, and a server in an outage keeps its place.
+    #[test]
+    fn a_removed_server_leaves_its_folder() {
+        use dc_proto::settings::{GuildFolderEntry, set_guild_folders};
+        let mut stores = Stores::default();
+        stores.dispatch("READY", &ready());
+        stores.settings_loaded = true;
+        let folder = GuildFolderEntry {
+            id: Some(5),
+            guild_ids: vec![1, 2],
+            ..GuildFolderEntry::default()
+        };
+        stores.settings_raw = set_guild_folders(&[], &[folder]).1;
+        stores.refresh_guild_order();
+        stores.dispatch("GUILD_DELETE", &json!({"id": "2", "unavailable": true}));
+        assert_eq!(stores.folders.folder(5).unwrap().guilds, vec![1, 2]);
+        stores.dispatch("GUILD_DELETE", &json!({"id": "2"}));
+        assert_eq!(stores.folders.folder(5).unwrap().guilds, vec![1]);
+        stores.dispatch(
+            "GUILD_DELETE",
+            &json!({"id": "1", "unavailable": true, "geo_restricted": true, "name": "Far"}),
+        );
+        assert!(stores.folders.folder(5).is_none());
     }
 }

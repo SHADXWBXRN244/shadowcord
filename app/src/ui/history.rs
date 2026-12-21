@@ -132,7 +132,15 @@ impl Root {
         self.history.replaying = true;
         match route.guild {
             Some(guild) if self.stores.guilds.iter().any(|known| known.id == guild) => {
-                self.select(guild, route.channel);
+                // A channel deleted or hidden since the route was left gives way to the server's default channel, as
+                // it would have had it been in view (309010 `V`).
+                let channel = self.stores.guild(guild).and_then(|known| match route.channel {
+                    Some(channel) if !self.can_select_guild_channel(known, channel) => {
+                        self.default_guild_channel(known)
+                    }
+                    channel => channel,
+                });
+                self.select(guild, channel);
                 self.favorites_view = route.favorites && self.favorites_guild_enabled();
                 self.guild_guide_open = route.guild_guide && self.has_guild_guide();
                 self.channel_browser_open = route.channel_browser && self.has_channel_browser();

@@ -289,6 +289,8 @@ pub(super) fn guild_channel_selectable(
                 permissions::can_in_channel(guild, channel, me, permissions::VIEW_CHANNEL)
             });
     }
+    // A thread is seen through its parent, and a private one only by its members or with Manage Threads
+    // (module 488926 `x`).
     if let Some(thread) = guild.threads.iter().find(|thread| thread.id == channel_id) {
         return guild
             .channels
@@ -298,6 +300,9 @@ pub(super) fn guild_channel_selectable(
                 !parent.is_obfuscated()
                     && me.is_none_or(|me| {
                         permissions::can_in_channel(guild, parent, me, permissions::VIEW_CHANNEL)
+                            && permissions::thread_permissions(guild, parent, thread, me)
+                                & permissions::VIEW_CHANNEL
+                                != 0
                     })
             });
     }
