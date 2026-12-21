@@ -37,10 +37,11 @@ The official **Discord (Electron)** client runs a full Chromium + Node.js browse
 | Metric | Official Discord (Electron) | Discord Phoenix (Rust + GPUI) | Shadowcord (Rust + GPUI) |
 | :--- | :--- | :--- | :--- |
 | **Engine & Processes** | Chromium + Node.js (5–8+ processes) | Native Rust + GPUI | **Single native process** (Rust + GPUI + D3D11) |
-| **RAM (Background / Idle)** | ~450 – 600 MB | ~60 – 100 MB (~83 MB measured) | **~45 – 90 MB** (down to **46.2 MB** in Eco mode) |
-| **RAM (Active Chat)** | ~700 – 1,200+ MB *(grows to 2–4 GB)* | ~200 – 290 MB | **~150 – 280 MB** |
-| **RAM (Voice / Screen Share)** | ~1,200 – 2,000+ MB | ~250 – 350 MB | **~260 – 370 MB** *(~1.6% CPU, hardware NV12)* |
-| **Cold Startup** | ~5+ seconds | < 1 second (~0.33 s) | **< 1 second** |
+| **RAM (Background / Idle)** | ~450 – 600 MB | ~60 – 100 MB (~83 MB measured) | **~62 – 84 MB** *(61.5 MB plain / 84.4 MB with theme, 0.0% CPU)* |
+| **RAM (Voice Call)** | ~800 – 1,200+ MB | ~200 – 290 MB | **~68 – 108 MB** *(67.6 MB plain / 107.6 MB with theme, ~0.3–0.5% CPU)* |
+| **RAM (Voice + 1080p60 Stream)** | ~1,200 – 2,000+ MB | ~250 – 350 MB | **~180 MB** *(~1.1% CPU, hardware NV12, 90 MB VRAM)* |
+| **Cold Startup** | ~5+ seconds | < 1 second (~0.33 s) | **~0.26 seconds** *(260–273 ms)* |
+| **Installer Size** | ~110+ MB | — | **~41 MB** *(optional DeepFilterNet DLL ~22 MB on demand)* |
 | **Built-in Proxy** | None (system / external TUN only) | None | **SOCKS5h / HTTP** (TCP + **UDP** voice & Go Live) + **WebView2** |
 | **Plugins** | None (requires external Vencord/BD injection) | None (closed client) | **328 built-in Rust plugins** (bilingual EN + RU) |
 | **Themes & Wallpapers** | Built-in / Nitro only | Built-in / Nitro only | **Theme Store**, `.theme.css`, **QuickCSS**, custom backdrops, **Acrylic/Mica** |
@@ -48,7 +49,7 @@ The official **Discord (Electron)** client runs a full Chromium + Node.js browse
 | **Status & License** | Proprietary | Early access / Nitro rollout | **Free, Open Source (GPL-3.0-or-later)** |
 
 > [!NOTE]
-> Measurements are based on typical Windows 10/11 x64 Task Manager readings (`Working Set` / `Private Working Set`) and vary with server count, media density, and active voice/video streams.
+> Shadowcord numbers were measured with **Argus** on Windows 11 x64 (`Private Working Set` / Task Manager equivalent) on `0.6.0-nightly.202612211232` (single `wreq` HTTP stack, zero-dep syntax highlighter, optional `shadowcord-dfn.dll`). Values vary with server count, media density, and custom themes (`ClearVision V7` adds ~23 MB RAM / ~16 MB VRAM).
 
 ---
 

@@ -146,7 +146,7 @@
         <img src="media/cover.jpg" alt="Shadowcord — Native Rust and GPUI Discord client for Windows" />
         <h1 data-i18n="heroTitle">Native Discord Client on Rust &amp; GPUI</h1>
         <p class="lead" data-i18n="heroLead">
-          Zero Electron, zero Chromium. Instant cold start, ~45–90 MB idle RAM, built-in SOCKS5 TCP/UDP &amp; HTTP proxy,
+          Zero Electron, zero Chromium. ~0.26s cold start, ~62–84 MB idle RAM, 41 MB installer, built-in SOCKS5 TCP/UDP &amp; HTTP proxy,
           328 native Rust plugins (EN + RU), Theme Store, and Windows Acrylic/Mica support.
         </p>
         <div class="cta">
@@ -182,19 +182,19 @@
                 <td data-i18n="rowIdle">Background / Idle RAM</td>
                 <td>~450 – 600 MB</td>
                 <td>~60 – 100 MB</td>
-                <td class="hl" data-i18n="valIdle">~45 – 90 MB (46.2 MB Eco)</td>
+                <td class="hl" data-i18n="valIdle">~62 – 84 MB (61.5 MB plain, 0.0% CPU)</td>
               </tr>
               <tr>
-                <td data-i18n="rowChat">Active Chat RAM</td>
-                <td>~700 – 1,200+ MB</td>
+                <td data-i18n="rowChat">Voice Call RAM</td>
+                <td>~800 – 1,200+ MB</td>
                 <td>~200 – 290 MB</td>
-                <td class="hl">~150 – 280 MB</td>
+                <td class="hl" data-i18n="valChat">~68 – 108 MB (0.3–0.5% CPU)</td>
               </tr>
               <tr>
-                <td data-i18n="rowVoice">Voice / Screen Share</td>
+                <td data-i18n="rowVoice">Voice + 1080p60 Stream</td>
                 <td>~1,200 – 2,000+ MB</td>
                 <td>~250 – 350 MB</td>
-                <td class="hl" data-i18n="valVoice">~260 – 370 MB (~1.6% CPU, D3D11 NV12)</td>
+                <td class="hl" data-i18n="valVoice">~180 MB (~1.1% CPU, D3D11 NV12)</td>
               </tr>
               <tr>
                 <td data-i18n="rowProxy">Built-in Proxy</td>
@@ -250,7 +250,7 @@
     const dict = {
       ru: {
         heroTitle: "Нативный клиент Discord на Rust и GPUI",
-        heroLead: "Без Electron и Chromium. Холодный старт < 1 сек, ~45–90 МБ ОЗУ в простое, встроенный SOCKS5 TCP/UDP и HTTP прокси, 328 нативных плагинов (EN + RU), магазин тем и поддержка Windows Acrylic/Mica.",
+        heroLead: "Без Electron и Chromium. Холодный старт ~0,26 сек, ~62–84 МБ ОЗУ в простое, установщик 41 МБ, встроенный SOCKS5 TCP/UDP и HTTP прокси, 328 нативных плагинов (EN + RU), магазин тем и поддержка Windows Acrylic/Mica.",
         btnDownload: "Скачать для Windows",
         btnGithub: "Открыть на GitHub",
         autoUpdateNote: "Автообновления приходят только на прямую установку (shadowcord-setup.exe). На portable-версию автообновления не приходят.",
@@ -259,10 +259,11 @@
         rowEngine: "Движок",
         valEngine: "1 нативный процесс (Rust + GPUI + D3D11)",
         rowIdle: "ОЗУ в фоне / простое",
-        valIdle: "~45 – 90 МБ (до 46,2 МБ в Eco)",
-        rowChat: "ОЗУ при активном чате",
-        rowVoice: "ОЗУ в голосе / стриме",
-        valVoice: "~260 – 370 МБ (~1,6% CPU, D3D11 NV12)",
+        valIdle: "~62 – 84 МБ (61,5 МБ без темы, 0,0% CPU)",
+        rowChat: "ОЗУ в голосовом чате",
+        valChat: "~68 – 108 МБ (0,3–0,5% CPU)",
+        rowVoice: "ОЗУ в голосе + стрим 1080p60",
+        valVoice: "~180 МБ (~1,1% CPU, D3D11 NV12)",
         rowProxy: "Встроенный прокси",
         no: "Нет",
         rowPlugins: "Плагины и темы",
