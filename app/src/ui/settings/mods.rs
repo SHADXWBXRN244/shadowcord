@@ -685,19 +685,23 @@ impl Root {
                             }))
                         }),
                 );
-            sections.push(row(
-                if ru {
-                    "Целевой лимит памяти"
-                } else {
-                    "Target memory limit"
-                },
-                if ru {
-                    "Мягкое ограничение: при превышении Shadowcord автоматически выгружает фоновые кэши и неактивные изображения, не затрагивая текущий чат и войс."
-                } else {
-                    "Soft target: when exceeded, Shadowcord automatically evicts background caches and inactive images without affecting the current chat or voice call."
-                },
-                presets,
-            ));
+            sections.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(label(if ru {
+                        "Целевой лимит памяти"
+                    } else {
+                        "Target memory limit"
+                    }))
+                    .child(subtle(if ru {
+                        "Мягкое ограничение: при превышении Shadowcord автоматически выгружает фоновые кэши и неактивные изображения, не затрагивая текущий чат и войс."
+                    } else {
+                        "Soft target: when exceeded, Shadowcord automatically evicts background caches and inactive images without affecting the current chat or voice call."
+                    }))
+                    .child(presets),
+            );
         }
         sections.push(divider());
         sections.push(heading(if ru { "Сообщество" } else { "Community" }));

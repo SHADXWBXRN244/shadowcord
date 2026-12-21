@@ -1724,9 +1724,11 @@ impl Root {
                             .child(
                                 div()
                                     .id("dfn-module-retry")
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .cursor_pointer()
-                                    .px(px(10.))
-                                    .py(px(4.))
+                                    .px(px(12.))
+                                    .py(px(6.))
                                     .rounded(px(4.))
                                     .bg(color("--button-secondary-background"))
                                     .text_size(px(12.))
@@ -1755,9 +1757,11 @@ impl Root {
                             .child(
                                 div()
                                     .id("dfn-module-remove")
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .cursor_pointer()
-                                    .px(px(10.))
-                                    .py(px(4.))
+                                    .px(px(12.))
+                                    .py(px(6.))
                                     .rounded(px(4.))
                                     .bg(color("--button-secondary-background"))
                                     .text_size(px(12.))
@@ -1790,9 +1794,11 @@ impl Root {
                             .child(
                                 div()
                                     .id("dfn-module-download")
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .cursor_pointer()
-                                    .px(px(10.))
-                                    .py(px(4.))
+                                    .px(px(12.))
+                                    .py(px(6.))
                                     .rounded(px(4.))
                                     .bg(color("--brand-500"))
                                     .text_size(px(12.))
@@ -1801,9 +1807,9 @@ impl Root {
                                         this.download_dfn_module(cx);
                                     }))
                                     .child(if ru {
-                                        "Скачать DeepFilterNet (~45 МБ)"
+                                        "Скачать DeepFilterNet (~22 МБ)"
                                     } else {
-                                        "Download DeepFilterNet (~45 MB)"
+                                        "Download DeepFilterNet (~22 MB)"
                                     }),
                             )
                             .into_any_element(),

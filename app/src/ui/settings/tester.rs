@@ -1022,22 +1022,25 @@ impl Root {
             );
 
         Some(
-            div()
-                .id("nightly-confirm-backdrop")
-                .occlude()
-                .absolute()
-                .inset_0()
-                .bg(rgba(0x000000b3))
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(px(24.))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.confirm_nightly_switch = false;
-                    cx.notify();
-                }))
-                .child(card)
-                .into_any_element(),
+            gpui::deferred(
+                div()
+                    .id("nightly-confirm-backdrop")
+                    .occlude()
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba(0x000000b3))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(px(24.))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.confirm_nightly_switch = false;
+                        cx.notify();
+                    }))
+                    .child(card),
+            )
+            .with_priority(2)
+            .into_any_element(),
         )
     }
 
@@ -1117,22 +1120,25 @@ impl Root {
             );
 
         Some(
-            div()
-                .id("nightly-guide-backdrop")
-                .occlude()
-                .absolute()
-                .inset_0()
-                .bg(rgba(0x000000b3))
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(px(24.))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.dismiss_nightly_guide();
-                    cx.notify();
-                }))
-                .child(card)
-                .into_any_element(),
+            gpui::deferred(
+                div()
+                    .id("nightly-guide-backdrop")
+                    .occlude()
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba(0x000000b3))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(px(24.))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.dismiss_nightly_guide();
+                        cx.notify();
+                    }))
+                    .child(card),
+            )
+            .with_priority(2)
+            .into_any_element(),
         )
     }
 }

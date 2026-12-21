@@ -412,7 +412,7 @@ impl App {
                     self.scale,
                     &CheckView {
                         rect,
-                        label: "Install DeepFilterNet neural noise suppression (~45 MB)",
+                        label: "Install DeepFilterNet neural noise suppression (~22 MB)",
                         on: self.install_dfn,
                         face: self.face(Button::DeepFilterNet),
                     },

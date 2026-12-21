@@ -54,7 +54,11 @@ impl Plan {
                 key.clone()
             };
         }
-        plan.desktop_shortcut = old.shortcuts.iter().any(|link| on_desktop(link));
+        // Only keep the desktop shortcut when the user still has the `.lnk` file on the Desktop.
+        plan.desktop_shortcut = old
+            .shortcuts
+            .iter()
+            .any(|link| on_desktop(link) && link.exists());
         // The Start Menu shortcut names the install; a record with only a desktop one still gives its name.
         let named = old
             .shortcuts
@@ -967,9 +971,31 @@ mod tests {
             shortcuts: vec![start_menu.join("My Discord.lnk")],
             ..Manifest::default()
         };
-        let preserved = Plan::keeping(dir, Some(&custom), None);
+        let preserved = Plan::keeping(dir.clone(), Some(&custom), None);
         assert_eq!(preserved.reg_key, "my-custom-key");
         assert_eq!(preserved.shortcut_name, "My Discord");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn keeping_skips_deleted_desktop_shortcut() {
+        let base = scratch("deleted-desktop-shortcut");
+        let dir = base.join("install");
+        let desktop = base.join("Desktop");
+        std::fs::create_dir_all(&desktop).unwrap();
+        let link = desktop.join("Shadowcord.lnk");
+        let old = Manifest {
+            version: "0.6.0.6".to_owned(),
+            reg_keys: vec![paths::DEFAULT_KEY.to_owned()],
+            shortcuts: vec![link.clone()],
+            ..Manifest::default()
+        };
+        let without_file = Plan::keeping(dir.clone(), Some(&old), Some(&desktop));
+        assert!(!without_file.desktop_shortcut);
+
+        std::fs::write(&link, b"lnk").unwrap();
+        let with_file = Plan::keeping(dir, Some(&old), Some(&desktop));
+        assert!(with_file.desktop_shortcut);
         let _ = std::fs::remove_dir_all(&base);
     }
 }
