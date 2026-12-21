@@ -143,7 +143,7 @@ impl Popup {
 impl Surface {
     pub fn paint<T: Styled>(&self, element: T) -> T {
         let tinted = element.bg(self.fill);
-        if self.fill.a >= 1. || self.blur <= 0. {
+        if self.fill.a >= 1. || self.blur <= 0. || crate::themes::lightweight_mode() {
             tinted
         } else {
             tinted.backdrop_blur(px(self.blur))

@@ -1731,6 +1731,8 @@ impl Root {
                                     .py(px(6.))
                                     .rounded(px(4.))
                                     .bg(color("--button-secondary-background"))
+                                    .border_1()
+                                    .border_color(color("--border-subtle"))
                                     .text_size(px(12.))
                                     .text_color(color("--text-default"))
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1764,6 +1766,8 @@ impl Root {
                                     .py(px(6.))
                                     .rounded(px(4.))
                                     .bg(color("--button-secondary-background"))
+                                    .border_1()
+                                    .border_color(color("--border-subtle"))
                                     .text_size(px(12.))
                                     .text_color(color("--text-default"))
                                     .on_click(cx.listener(|this, _, _, cx| {

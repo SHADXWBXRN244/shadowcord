@@ -1104,6 +1104,43 @@ impl Root {
             )
             .child(master);
 
+        let lightweight_switch = render::plugin_switch(
+            "themes-lightweight-switch".into(),
+            cfg.lightweight_mode,
+            |_, on| {
+                themes::set_lightweight_mode(on);
+            },
+            cx,
+        )
+        .into_any_element();
+
+        let lightweight_row = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .line_height(px(20.))
+                            .font_weight(FontWeight(500.))
+                            .text_color(color("--text-strong"))
+                            .child(tr("Lightweight theme mode", "Лёгкий режим тем")),
+                    )
+                    .child(subtle(tr(
+                        "Disables panel backdrop blur, unloads wallpaper cache when minimized, and limits custom fonts to weights 400/600/700.",
+                        "Отключает размытие панелей (backdrop_blur), выгружает обои при сворачивании окна и ограничивает кастомные шрифты весами 400/600/700.",
+                    ))),
+            )
+            .child(lightweight_switch);
+
         let tab_bar = div()
             .flex()
             .flex_wrap()
@@ -1147,6 +1184,7 @@ impl Root {
         let mut out = vec![
             heading(tr("Themes", "Темы")),
             master_row.into_any_element(),
+            lightweight_row.into_any_element(),
             #[cfg(target_os = "windows")]
             self.material_picker(cfg.background_material, cx),
             backdrop_card,

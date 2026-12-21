@@ -1042,6 +1042,9 @@ impl Root {
             if self.row_heights.capacity() > 512 && self.row_heights.len() * 4 < self.row_heights.capacity() {
                 self.row_heights.shrink_to_fit();
             }
+            if crate::themes::lightweight_mode() {
+                crate::themes::release_backdrop_cache();
+            }
             if matches!(reason, HiddenAgain | Critical) {
                 crate::themes::release_backdrop_cache();
                 {

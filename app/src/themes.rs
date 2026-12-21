@@ -34,6 +34,7 @@ pub const GITHUB_STORE_URL: &str =
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static HAS_BACKDROP: AtomicBool = AtomicBool::new(false);
+static LIGHTWEIGHT: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +105,8 @@ pub struct ThemesConfig {
     pub backdrop_darken_percent: Option<u8>,
     #[serde(default)]
     pub backdrop_transform: BackdropTransform,
+    #[serde(default)]
+    pub lightweight_mode: bool,
 }
 
 fn default_true() -> bool {
@@ -300,6 +303,7 @@ struct BackdropCache {
     key: String,
     file_stamp: Option<(u64, u64)>,
     checked_at: Instant,
+    is_preview: bool,
     image: Arc<RenderImage>,
 }
 
@@ -535,8 +539,25 @@ fn bump_generation_locked(rt: &mut ThemeRuntime) {
 fn sync_flags_locked(rt: &ThemeRuntime) {
     let active = rt.preview_override.is_some() || rt.config.has_any_active();
     ACTIVE.store(active, Ordering::Relaxed);
+    LIGHTWEIGHT.store(rt.config.lightweight_mode, Ordering::Relaxed);
     if !active {
         HAS_BACKDROP.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Whether lightweight theme mode is enabled (disables panel backdrop blur,
+/// evicts wallpaper cache on minimize, and limits custom fonts to base weights).
+pub fn lightweight_mode() -> bool {
+    LIGHTWEIGHT.load(Ordering::Relaxed)
+}
+
+pub fn set_lightweight_mode(enabled: bool) {
+    let mut rt = lock_rt();
+    ensure_loaded_locked(&mut rt);
+    if rt.config.lightweight_mode != enabled {
+        rt.config.lightweight_mode = enabled;
+        persist_locked(&rt);
+        bump_generation_locked(&mut rt);
     }
 }
 
@@ -1136,7 +1157,11 @@ fn ensure_compiled_locked(rt: &mut ThemeRuntime, base_theme: Theme) -> Arc<Resol
     let resolved = Arc::new(resolved);
 
     // Queue missing `@font-face` files (Phase 4) and wallpaper images (Phase 5)
+    let lightweight = rt.config.lightweight_mode;
     for face in &resolved.font_faces {
+        if lightweight && (face.italic || !matches!(face.weight, 400 | 600 | 700)) {
+            continue;
+        }
         if is_safe_https_url(&face.url)
             && !rt.failed_urls.contains_key(&face.url)
             && cached_font_path(&face.url).is_some_and(|p| !p.is_file())
@@ -1466,7 +1491,13 @@ pub fn take_unregistered_font_bytes(base_theme: Theme) -> (Vec<Vec<u8>>, Option<
         return (Vec::new(), None);
     }
     let resolved = ensure_compiled_locked(&mut rt, base_theme);
-    let faces: Vec<FontFaceSpec> = resolved.font_faces.clone();
+    let lightweight = rt.config.lightweight_mode;
+    let faces: Vec<FontFaceSpec> = resolved
+        .font_faces
+        .iter()
+        .filter(|face| !lightweight || (!face.italic && matches!(face.weight, 400 | 600 | 700)))
+        .cloned()
+        .collect();
     let mut by_family: HashMap<String, Vec<FontFaceSpec>> = HashMap::new();
     for face in faces {
         by_family
@@ -1704,6 +1735,7 @@ pub fn backdrop_image(
         .as_deref()
         .and_then(|url| url.strip_prefix("file://"))
         .map(str::to_owned);
+    let is_preview = target_w > 1.0 && target_w <= 640.0 && target_h > 1.0 && target_h <= 360.0;
     let cache_key = if let Some(ref fp) = file_path {
         format!("file:{fp}:b{blur_key}:{transform_key}")
     } else if let Some(ref url) = bg.image_url {
@@ -1727,7 +1759,9 @@ pub fn backdrop_image(
 
     if let Some(pos) = rt.backdrop_cache.iter().position(|c| c.key == cache_key) {
         let now = Instant::now();
-        let valid = if let Some(ref fp) = file_path {
+        let valid = if !is_preview && rt.backdrop_cache[pos].is_preview {
+            false
+        } else if let Some(ref fp) = file_path {
             let entry = &mut rt.backdrop_cache[pos];
             if now.saturating_duration_since(entry.checked_at) < Duration::from_secs(2) {
                 true
@@ -1757,19 +1791,32 @@ pub fn backdrop_image(
             let path = cached_bg_path(url)?;
             std::fs::read(&path).ok()?
         };
-        build_wallpaper_render_image(&bytes, bg.blur_px, transform, aspect)?
+        let max_w = if is_preview {
+            (target_w.ceil() as u32).clamp(64, 640)
+        } else {
+            1920
+        };
+        let max_h = if is_preview {
+            (target_h.ceil() as u32).clamp(64, 360)
+        } else {
+            1080
+        };
+        build_wallpaper_render_image(&bytes, bg.blur_px, transform, aspect, max_w, max_h)?
     } else {
         let grad = bg.gradient.as_ref()?;
         build_gradient_render_image::<256>(grad)?
     };
 
-    while rt.backdrop_cache.len() >= 2 {
+    // Keep only the single active backdrop texture to avoid retaining duplicate
+    // multi-megabyte full-screen RGBA buffers across window resizes or previews.
+    while !rt.backdrop_cache.is_empty() {
         rt.backdrop_cache.remove(0);
     }
     rt.backdrop_cache.push(BackdropCache {
         key: cache_key,
         file_stamp: current_file_stamp,
         checked_at: Instant::now(),
+        is_preview,
         image: rendered.clone(),
     });
     Some((rendered, bg, transform.fit))
@@ -1925,12 +1972,23 @@ fn build_wallpaper_render_image(
     blur_px: f32,
     transform: BackdropTransform,
     target_aspect: f32,
+    max_w: u32,
+    max_h: u32,
 ) -> Option<Arc<RenderImage>> {
     let img = decode_image_with_exif(bytes)?;
+    // Downscale oversized source images before transform to avoid allocating
+    // full 4K/8K intermediate RGBA buffers during crop/zoom/rotation.
+    let pre_max_w = max_w.saturating_mul(2).min(2560);
+    let pre_max_h = max_h.saturating_mul(2).min(1440);
+    let img = if img.width() > pre_max_w || img.height() > pre_max_h {
+        img.resize(pre_max_w, pre_max_h, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
     let img = apply_backdrop_transform(img, transform, target_aspect);
-    // Keep GPU/RAM footprint lean: cap wallpaper to 1920x1080
-    let img = if img.width() > 1920 || img.height() > 1080 {
-        img.resize(1920, 1080, image::imageops::FilterType::Triangle)
+    // Keep GPU/RAM footprint lean: cap wallpaper to caller bounds (at most 1920x1080).
+    let img = if img.width() > max_w || img.height() > max_h {
+        img.resize(max_w, max_h, image::imageops::FilterType::Triangle)
     } else {
         img
     };
